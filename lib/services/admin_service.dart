@@ -64,10 +64,10 @@ class AdminService {
     // 4. Generate invitation token
     final token = await _generateInvitationToken(userId);
 
-    // 5. Send invitation email
-    await _sendInvitationEmail(
-      email: email,
-      name: name,
+    // 5. Send invitation email (best effort: the admin can always copy the
+    //    link manually when the provider is not configured / fails)
+    final emailSent = await _sendInvitationEmail(
+      userId: userId,
       token: token,
       tempPassword: tempPassword,
     );
@@ -76,6 +76,7 @@ class AdminService {
       ...trainerResponse,
       'temp_password': tempPassword, // Return for admin to see
       'invitation_token': token,
+      'email_sent': emailSent,
     };
   }
 
@@ -266,27 +267,26 @@ class AdminService {
     return token;
   }
 
-  /// Send invitation email via Supabase
-  Future<void> _sendInvitationEmail({
-    required String email,
-    required String name,
+  /// Emails the first-login link through the admin-auth Edge Function
+  /// (Resend). Returns false, never throws, when the provider is not
+  /// configured or the send fails: the caller falls back to manual sharing.
+  Future<bool> _sendInvitationEmail({
+    required String userId,
     required String token,
-    required String tempPassword,
+    String? tempPassword,
   }) async {
-    // TODO: Configure Supabase email templates
-    // For now, this is a placeholder
-    // In production, use Supabase Auth email templates or SMTP service
-    
-    final inviteLink = '${AppConstants.firstLoginBaseUrl}?token=$token';
-    
-    debugPrint('📧 Invitation Email:');
-    debugPrint('To: $email');
-    debugPrint('Subject: Invitación a PRGS');
-    debugPrint('Link: $inviteLink');
-    debugPrint('Temp Password: $tempPassword');
-    
-    // In production, send via Supabase:
-    // await _client.auth.admin.inviteUserByEmail(email);
+    try {
+      final res = await _invokeAdminAuth({
+        'action': 'send_invitation',
+        'user_id': userId,
+        'token': token,
+        if (tempPassword != null) 'temp_password': tempPassword,
+      });
+      return res['sent'] == true;
+    } catch (e) {
+      debugPrint('send_invitation failed: $e');
+      return false;
+    }
   }
 
   /// Verify invitation token and complete first login.
@@ -338,30 +338,28 @@ class AdminService {
     return response;
   }
 
-  /// Assign subscription to trainer
+  /// Move a trainer onto [planId]. Runs in one DB transaction (RPC): the
+  /// trainer's other active rows are retired and the new one is inserted.
   Future<void> assignSubscription({
     required String trainerId,
     required String planId,
     DateTime? startsAt,
   }) async {
-    final plan = await _client
-        .from('subscription_plans')
-        .select('duration_days')
-        .eq('id', planId)
-        .single();
-
-    final durationDays = plan['duration_days'] as int;
-    final starts = startsAt ?? DateTime.now();
-    final ends = starts.add(Duration(days: durationDays));
-
-    await _client.from('trainer_subscriptions').insert({
-      'trainer_id': trainerId,
-      'plan_id': planId,
-      'starts_at': starts.toUtc().toIso8601String(),
-      'ends_at': ends.toUtc().toIso8601String(),
-      'is_active': true,
-      'created_at': DateTime.now().toUtc().toIso8601String(),
-    });
+    try {
+      await _client.rpc('admin_change_trainer_plan', params: {
+        'p_trainer_id': trainerId,
+        'p_plan_id': planId,
+        'p_starts_at': (startsAt ?? DateTime.now()).toUtc().toIso8601String(),
+      });
+    } on PostgrestException catch (e) {
+      if (e.message.contains('mp_subscription_active')) {
+        throw Exception(
+          'Este entrenador tiene una suscripción activa en Mercado Pago. '
+          'Cancelala primero para cambiarle el plan.',
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Update an existing subscription plan.
@@ -383,13 +381,29 @@ class AdminService {
     await _client.from('subscription_plans').update(updates).eq('id', planId);
   }
 
-  /// Number of trainer_subscriptions rows pointing at a plan (any state).
+  /// Number of live subscriptions (active and unexpired) on a plan.
   Future<int> countPlanSubscriptions(String planId) async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     final res = await _client
         .from('trainer_subscriptions')
         .select('id')
-        .eq('plan_id', planId);
+        .eq('plan_id', planId)
+        .eq('is_active', true)
+        .gt('ends_at', nowIso);
     return (res as List).length;
+  }
+
+  /// Creates/updates the plan on Mercado Pago from its DB row (mp-admin).
+  Future<void> syncPlanWithMp(String planId) async {
+    await _invokeMpAdmin({'action': 'sync_plans', 'plan_id': planId});
+  }
+
+  /// Pushes the plan's current DB price to every live MP subscription on it.
+  /// Returns {updated, failed, results:[{trainer_name, result, error?}]}.
+  Future<Map<String, dynamic>> updateSubscriberPrices(String planId) {
+    return _invokeMpAdmin(
+      {'action': 'update_subscriber_prices', 'plan_id': planId},
+    );
   }
 
   /// Deactivate a plan (soft delete — hidden from new assignments).
@@ -590,12 +604,16 @@ class AdminService {
   }
 
   /// Regenerate an invitation token for a trainer who hasn't accepted yet and
-  /// (placeholder) re-send the email. Returns the fresh invite link.
-  Future<String> resendInvitation(String userId) async {
+  /// email it. Returns the fresh invite link and whether the email went out.
+  Future<({String link, bool emailSent})> resendInvitation(
+    String userId,
+  ) async {
     final token = await _generateInvitationToken(userId);
-    // Email send is still a placeholder (see _sendInvitationEmail); the token
-    // is the real credential and is now refreshed with a new 7-day window.
-    return '${AppConstants.firstLoginBaseUrl}?token=$token';
+    final emailSent = await _sendInvitationEmail(userId: userId, token: token);
+    return (
+      link: '${AppConstants.firstLoginBaseUrl}?token=$token',
+      emailSent: emailSent,
+    );
   }
 
   /// alumnos count grouped by trainer_id (one query, grouped client-side).
@@ -620,7 +638,7 @@ class AdminService {
         )
         .eq('is_active', true)
         .gt('ends_at', nowIso)
-        .order('ends_at', ascending: false);
+        .order('created_at', ascending: false);
     final byTrainer = <String, Map<String, dynamic>>{};
     for (final s in subs as List) {
       final tid = s['trainer_id'] as String?;
@@ -651,6 +669,20 @@ class AdminService {
   }
 
   // ==================== HELPERS ====================
+
+  /// Calls the mp-admin Edge Function (admin-only) and unwraps its error.
+  Future<Map<String, dynamic>> _invokeMpAdmin(
+    Map<String, dynamic> body,
+  ) async {
+    try {
+      final res = await _client.functions.invoke('mp-admin', body: body);
+      return Map<String, dynamic>.from(res.data as Map);
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final message = details is Map ? details['error']?.toString() : null;
+      throw Exception(message ?? 'Operación fallida (${e.status})');
+    }
+  }
 
   /// Calls the admin-auth Edge Function and unwraps its error payload.
   Future<Map<String, dynamic>> _invokeAdminAuth(

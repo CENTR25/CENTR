@@ -3,6 +3,7 @@
 //   create_trainer        (admin JWT required)  — creates confirmed auth user
 //   delete_user           (admin JWT required)  — deletes a non-admin auth user
 //   complete_first_login  (invitation token is the credential, pre-auth)
+//   send_invitation       (admin JWT required)  — emails the first-login link via Resend
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const admin = createClient(
@@ -21,6 +22,80 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { ...cors, "Content-Type": "application/json" },
   });
+
+
+const FIRST_LOGIN_BASE_URL = Deno.env.get("FIRST_LOGIN_BASE_URL") ??
+  "https://prgs.app/first-login";
+
+const esc = (v: string) =>
+  v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+function invitationHtml(
+  name: string,
+  link: string,
+  tempPassword?: string,
+): string {
+  const pwd = tempPassword
+    ? `<p style="margin:0 0 8px;color:#475569;font-size:14px">Tu contraseña temporal:</p>
+       <p style="margin:0 0 20px;padding:12px 14px;background:#EEF2F7;border-radius:12px;font-family:monospace;font-size:15px;color:#0B1F3A">${
+      esc(tempPassword)
+    }</p>`
+    : "";
+  return `<!doctype html><html lang="es"><body style="margin:0;padding:24px;background:#F3F6FA;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden">
+<tr><td style="background:#0B1F3A;padding:24px 28px"><span style="color:#2DD4BF;font-size:24px;font-weight:700;letter-spacing:1px">PRGS</span></td></tr>
+<tr><td style="padding:28px">
+<h1 style="margin:0 0 12px;font-size:22px;color:#0B1F3A">¡Hola ${esc(name)}!</h1>
+<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.5">Te invitamos a PRGS como entrenador. Activá tu cuenta y elegí tu contraseña desde el siguiente botón.</p>
+${pwd}
+<p style="margin:0 0 24px"><a href="${
+    esc(link)
+  }" style="display:inline-block;background:#2DD4BF;color:#0B1F3A;text-decoration:none;font-weight:700;padding:14px 28px;border-radius:14px;font-size:15px">Activar mi cuenta</a></p>
+<p style="margin:0;color:#94A3B8;font-size:12px;line-height:1.5">El enlace vence en 7 días. Si el botón no funciona, copiá y pegá esta dirección en tu navegador:<br>${
+    esc(link)
+  }</p>
+</td></tr></table>
+<p style="color:#94A3B8;font-size:12px;margin:16px 0 0">PRGS · prgs.app</p>
+</td></tr></table></body></html>`;
+}
+
+type SendResult = { sent: true } | {
+  sent: false;
+  reason: "not_configured" | "provider_error";
+};
+
+async function sendViaResend(
+  to: string,
+  subject: string,
+  html: string,
+  text: string,
+): Promise<SendResult> {
+  const apiKey = Deno.env.get("RESEND_API_KEY");
+  const from = Deno.env.get("INVITE_FROM_EMAIL");
+  if (!apiKey || !from) return { sent: false, reason: "not_configured" };
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ from, to: [to], subject, html, text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      // Status only: the response/request may contain the recipient or link.
+      console.error("send_invitation: resend responded", res.status);
+      return { sent: false, reason: "provider_error" };
+    }
+    return { sent: true };
+  } catch {
+    console.error("send_invitation: resend request failed");
+    return { sent: false, reason: "provider_error" };
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -153,6 +228,53 @@ Deno.serve(async (req) => {
         .update({ is_used: true })
         .eq("token", token);
       return json({ ok: true });
+    }
+
+    // Email the first-login link. The recipient is NEVER taken from the request:
+    // it is the auth user's own email, and the token must be a live invitation
+    // for that user, so this cannot be used as a mail relay.
+    if (action === "send_invitation") {
+      await requireAdmin();
+      const { user_id, token, temp_password } = params;
+      if (typeof user_id !== "string" || typeof token !== "string") {
+        throw new Error("user_id y token son requeridos");
+      }
+      if (
+        temp_password !== undefined &&
+        (typeof temp_password !== "string" || temp_password.length > 64)
+      ) {
+        throw new Error("Contraseña temporal inválida");
+      }
+      const { data: tok } = await admin
+        .from("invitation_tokens")
+        .select("expires_at")
+        .eq("user_id", user_id)
+        .eq("token", token)
+        .eq("is_used", false)
+        .maybeSingle();
+      if (!tok || new Date() > new Date(tok.expires_at)) {
+        throw new Error("Token inválido o expirado");
+      }
+      const { data: u, error: uErr } = await admin.auth.admin.getUserById(
+        user_id,
+      );
+      const email = u?.user?.email;
+      if (uErr || !email) throw new Error("Usuario no encontrado");
+      const { data: trainer } = await admin
+        .from("trainers")
+        .select("name")
+        .eq("user_id", user_id)
+        .maybeSingle();
+      const name = (trainer?.name as string | undefined) ?? "entrenador";
+
+      const link = `${FIRST_LOGIN_BASE_URL}?token=${encodeURIComponent(token)}`;
+      const html = invitationHtml(name, link, temp_password as string | undefined);
+      const text = `Hola ${name}, te invitamos a PRGS como entrenador.\n` +
+        (temp_password ? `Contraseña temporal: ${temp_password}\n` : "") +
+        `Activá tu cuenta acá: ${link}\nEl enlace vence en 7 días.`;
+      return json(
+        await sendViaResend(email, "Tu invitación a PRGS", html, text),
+      );
     }
 
     throw new Error("Acción desconocida");

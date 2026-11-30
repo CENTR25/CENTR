@@ -148,8 +148,9 @@ class _AdminInviteTrainerSheetState
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Se creará una cuenta y se enviará un mail de invitación '
-                      'con las credenciales.',
+                      'Se creará la cuenta y le enviaremos un mail con el link de '
+                      'activación. Si el mail no se puede enviar, vas a poder '
+                      'copiar el link y compartirlo manualmente.',
                       style: RedesignType.label.copyWith(
                         color: RedesignColors.advertencia100,
                       ),
@@ -187,6 +188,7 @@ class _AdminInviteTrainerSheetState
     final tempPassword = _created!['temp_password'] as String;
     final link = '${AppConstants.firstLoginBaseUrl}?token=$token';
     final email = _emailCtrl.text.trim();
+    final emailSent = _created!['email_sent'] == true;
 
     return [
       Center(
@@ -217,6 +219,18 @@ class _AdminInviteTrainerSheetState
               textAlign: TextAlign.center,
               style: RedesignType.label
                   .copyWith(color: RedesignColors.primario300),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              emailSent
+                  ? 'Te enviamos el mail de invitación'
+                  : 'No pudimos enviar el mail, copiá el link y envialo manualmente',
+              textAlign: TextAlign.center,
+              style: RedesignType.label.copyWith(
+                color: emailSent
+                    ? RedesignColors.actionPrimaryDark
+                    : RedesignColors.advertencia300,
+              ),
             ),
           ],
         ),

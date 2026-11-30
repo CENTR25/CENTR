@@ -38,24 +38,118 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
     final p = widget.plan;
     _nameCtrl = TextEditingController(text: p?['name']?.toString() ?? '');
     _priceCtrl = TextEditingController(
-        text: p?['price'] != null ? (p!['price'] as num).round().toString() : '');
+      text: p?['price'] != null ? (p!['price'] as num).round().toString() : '',
+    );
     _durationCtrl = TextEditingController(
-        text: p?['duration_days']?.toString() ?? '30');
-    _maxCtrl =
-        TextEditingController(text: p?['max_students']?.toString() ?? '');
+      text: p?['duration_days']?.toString() ?? '30',
+    );
+    _maxCtrl = TextEditingController(
+      text: p?['max_students']?.toString() ?? '',
+    );
     _featuresCtrl = TextEditingController(
-        text: adminFeatureLabels(p?['features']).join(', '));
+      text: adminFeatureLabels(p?['features']).join(', '),
+    );
     if (p != null) _loadSubscriberCount(p['id'] as String);
   }
 
   Future<void> _loadSubscriberCount(String planId) async {
     try {
-      final n = await ref.read(adminServiceProvider).countPlanSubscriptions(planId);
+      final n = await ref
+          .read(adminServiceProvider)
+          .countPlanSubscriptions(planId);
       if (mounted) setState(() => _subscriberCount = n);
     } catch (_) {
       // Fail safe: if we cannot tell, lock the price.
       if (mounted) setState(() => _subscriberCount = 1);
     }
+  }
+
+  Future<bool> _confirmPriceChange() async {
+    final n = _subscriberCount;
+    final who = n == 1 ? '1 entrenador' : '$n entrenadores';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cambiar precio del plan'),
+        content: Text(
+          'Este cambio también actualizará el precio de $who con suscripción activa a partir del próximo cobro.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  /// Per-subscriber outcome of the Mercado Pago price migration.
+  Future<void> _showMigrationResult(Map<String, dynamic> res) async {
+    final results = List<Map<String, dynamic>>.from(
+      (res['results'] as List? ?? const []).map(
+        (e) => Map<String, dynamic>.from(e as Map),
+      ),
+    );
+    final failed = results.where((r) => r['result'] != 'updated').length;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          failed == 0
+              ? 'Precios actualizados'
+              : 'Algunos precios no se actualizaron',
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (results.isEmpty)
+                const Text(
+                  'No hay suscripciones de Mercado Pago para actualizar. Las asignadas manualmente ya siguen el nuevo precio.',
+                ),
+              for (final r in results)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        r['result'] == 'updated'
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.error_outline_rounded,
+                        size: 18,
+                        color: r['result'] == 'updated'
+                            ? RedesignColors.success
+                            : RedesignColors.advertencia400,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${r['trainer_name'] ?? 'Entrenador'}'
+                          '${r['result'] == 'updated' ? '' : ' (error: ${r['error'] ?? 'desconocido'})'}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<bool> _confirmCapChange() async {
@@ -64,14 +158,17 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
       builder: (ctx) => AlertDialog(
         title: const Text('Cambiar máximo de alumnos'),
         content: const Text(
-            'Este plan tiene suscriptores. El nuevo máximo se aplica de inmediato a todos ellos. ¿Continuar?'),
+          'Este plan tiene suscriptores. El nuevo máximo se aplica de inmediato a todos ellos. ¿Continuar?',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Continuar')),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continuar'),
+          ),
         ],
       ),
     );
@@ -90,9 +187,14 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    final oldPrice = (widget.plan?['price'] as num?)?.round();
+    final newPrice = int.tryParse(_priceCtrl.text.trim());
+    final priceChanged = _isEdit && newPrice != null && newPrice != oldPrice;
     if (_isEdit && _hasSubscribers) {
       final oldMax = widget.plan!['max_students']?.toString() ?? '';
       if (_maxCtrl.text.trim() != oldMax && !await _confirmCapChange()) return;
+      if (!mounted) return;
+      if (priceChanged && !await _confirmPriceChange()) return;
       if (!mounted) return;
     }
     setState(() => _loading = true);
@@ -104,37 +206,71 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
     final name = _nameCtrl.text.trim();
     final price = double.tryParse(_priceCtrl.text.trim()) ?? 0;
     final duration = int.tryParse(_durationCtrl.text.trim()) ?? 30;
-    final max =
-        _maxCtrl.text.trim().isEmpty ? null : int.tryParse(_maxCtrl.text.trim());
+    final max = _maxCtrl.text.trim().isEmpty
+        ? null
+        : int.tryParse(_maxCtrl.text.trim());
     try {
       final admin = ref.read(adminServiceProvider);
+      String planId;
       if (_isEdit) {
+        planId = widget.plan!['id'] as String;
         await admin.updateSubscriptionPlan(
-          widget.plan!['id'] as String,
-          name: name,
-          price: _hasSubscribers ? null : price,
-          durationDays: duration,
-          maxStudents: max,
-          features: features,
-        );
-      } else {
-        await admin.createSubscriptionPlan(
+          planId,
           name: name,
           price: price,
           durationDays: duration,
           maxStudents: max,
           features: features,
         );
+      } else {
+        final created = await admin.createSubscriptionPlan(
+          name: name,
+          price: price,
+          durationDays: duration,
+          maxStudents: max,
+          features: features,
+        );
+        planId = created['id'] as String;
       }
       ref.invalidate(subscriptionPlansProvider);
       ref.invalidate(planTrainerCountsProvider);
+
+      // The DB row is saved. Now mirror it on Mercado Pago; a failure here
+      // must not hide that the plan itself was saved.
+      String? mpWarning;
+      Map<String, dynamic>? migration;
+      // Plan sync and subscriber migration are independent: a failed plan
+      // sync must not leave live subscribers on the old price.
+      try {
+        await admin.syncPlanWithMp(planId);
+      } catch (e) {
+        mpWarning = '$e';
+      }
+      if (priceChanged && _hasSubscribers) {
+        try {
+          migration = await admin.updateSubscriberPrices(planId);
+        } catch (e) {
+          mpWarning = [
+            if (mpWarning != null) mpWarning,
+            'no se pudo actualizar el precio de los suscriptores ($e). '
+                'Volvé a guardar el plan para reintentar.',
+          ].join(' · ');
+        }
+      }
+      if (!mounted) return;
+      if (migration != null) await _showMigrationResult(migration);
       if (!mounted) return;
       final nav = Navigator.of(context);
       nav.pop();
       showRedesignToast(
         nav.context,
         title: _isEdit ? 'Plan actualizado' : 'Plan creado',
-        subtitle: 'Los cambios se guardaron.',
+        subtitle: mpWarning == null
+            ? 'Los cambios se guardaron.'
+            : 'Se guardó, pero no se pudo sincronizar con Mercado Pago: $mpWarning',
+        icon: mpWarning == null
+            ? Icons.check_rounded
+            : Icons.error_outline_rounded,
       );
     } catch (e) {
       if (!mounted) return;
@@ -179,7 +315,6 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
                 icon: Icons.attach_money_rounded,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                readOnly: _hasSubscribers,
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Requerido' : null,
               ),
@@ -187,9 +322,10 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6, left: 4),
                   child: Text(
-                    'Este plan tiene suscriptores. Para cambiar el precio, creá un plan nuevo y desactivá este.',
-                    style: RedesignType.label
-                        .copyWith(color: RedesignColors.advertencia400),
+                    'Este plan tiene suscriptores: el nuevo precio también se aplica a ellos desde el próximo cobro.',
+                    style: RedesignType.label.copyWith(
+                      color: RedesignColors.advertencia400,
+                    ),
                   ),
                 ),
               const SizedBox(height: 12),
@@ -247,19 +383,14 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
     TextInputType? keyboardType,
     List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
-    bool readOnly = false,
   }) {
     return TextFormField(
-      readOnly: readOnly,
       controller: controller,
       keyboardType: keyboardType,
       inputFormatters: inputFormatters,
       validator: validator,
       style: RedesignType.bodySm.copyWith(color: RedesignColors.primario50),
-      decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: Icon(icon),
-      ),
+      decoration: InputDecoration(hintText: hint, prefixIcon: Icon(icon)),
     );
   }
 }

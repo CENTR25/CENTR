@@ -298,15 +298,22 @@ class _PendientesList extends ConsumerWidget {
   ) async {
     final admin = ref.read(adminServiceProvider);
     try {
+      var sent = 0;
       for (final i in invites) {
-        await admin.resendInvitation(i['user_id'] as String);
+        final r = await admin.resendInvitation(i['user_id'] as String);
+        if (r.emailSent) sent++;
       }
       if (!context.mounted) return;
       ref.invalidate(adminPendientesProvider);
+      final all = sent == invites.length;
       showRedesignToast(
         context,
-        title: 'Invitaciones reenviadas',
-        subtitle: 'Se generaron nuevos enlaces de invitación.',
+        title: all ? 'Invitaciones reenviadas' : 'No pudimos enviar el mail',
+        subtitle: all
+            ? 'Te enviamos el mail de invitación.'
+            : 'Salieron $sent de ${invites.length} mails. Reintentá en unos '
+                'minutos o invitá al entrenador de nuevo.',
+        icon: all ? Icons.check_rounded : Icons.error_outline_rounded,
       );
     } catch (e) {
       if (!context.mounted) return;

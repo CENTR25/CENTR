@@ -2761,10 +2761,13 @@ class _ExerciseSelector extends ConsumerWidget {
               final isSelected =
                   selectedExerciseId == exercise['id'];
               final exerciseModel = ExerciseModel.fromMap(exercise);
+              // Most library exercises have photos but no gif: fall back to
+              // the first photo so the thumbnail and preview show something.
               final gifUrl = mediaService.resolveGifUrl(
-                exerciseModel.gifUrl,
-                mediaId: exerciseModel.mediaId,
-              );
+                    exerciseModel.gifUrl,
+                    mediaId: exerciseModel.mediaId,
+                  ) ??
+                  exerciseModel.firstImageUrl;
               final name = exercise['name'] as String? ?? '';
               final muscle = exercise['muscle_group'] as String? ?? '';
 
@@ -2964,7 +2967,7 @@ void _showExercisePreview(
                                   size: 48),
                               SizedBox(height: 8),
                               Text(
-                                'Este ejercicio no tiene GIF',
+                                'Este ejercicio no tiene imagen',
                                 style: TextStyle(
                                     color: RedesignColors.primario400),
                               ),

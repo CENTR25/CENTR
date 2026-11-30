@@ -986,9 +986,21 @@ class _ExerciseDetailSheetState extends ConsumerState<_ExerciseDetailSheet> {
     final muscleGroup = widget.exercise['muscle_group'] as String? ?? '';
     final instructions =
         widget.exercise['instructions'] as String? ?? 'Sin instrucciones.';
-    final imageUrls =
-        (widget.exercise['image_urls'] as List?)?.cast<String>() ?? [];
-    final gifUrl = widget.exercise['gif_url'] as String?;
+    final imageUrls = (widget.exercise['image_urls'] as List?)
+            ?.map((e) => e?.toString() ?? '')
+            .where((u) => u.isNotEmpty)
+            .toList() ??
+        <String>[];
+    final gif = widget.exercise['gif_url'] as String?;
+    // Hero priority: video (rendered by _buildHeroMedia) → gif → first photo.
+    // The photo strip below only lists photos not already shown in the hero.
+    final hasGif = gif != null && gif.isNotEmpty;
+    final heroImage = _hasVideo
+        ? null
+        : (hasGif ? gif : (imageUrls.isNotEmpty ? imageUrls.first : null));
+    final stripImages = (!_hasVideo && !hasGif && imageUrls.isNotEmpty)
+        ? imageUrls.sublist(1)
+        : imageUrls;
 
     final myTrainerAsync = ref.watch(myTrainerIdProvider);
     final myTrainerId = myTrainerAsync.valueOrNull;
@@ -1009,14 +1021,13 @@ class _ExerciseDetailSheetState extends ConsumerState<_ExerciseDetailSheet> {
               // Hero image / gif placeholder
               Container(
                 width: double.infinity,
-                height: 220,
                 decoration: const BoxDecoration(
                   color: RedesignColors.primario800,
                   borderRadius:
                       BorderRadius.vertical(top: Radius.circular(28)),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: _buildHeroMedia(gifUrl),
+                child: _buildHeroMedia(heroImage),
               ),
 
               // Back button overlay (top-left)
@@ -1123,65 +1134,10 @@ class _ExerciseDetailSheetState extends ConsumerState<_ExerciseDetailSheet> {
                   ),
                   const SizedBox(height: 24),
 
-                  // Inline video players (YouTube / native) if present
-                  if (_isYoutubeVideo && _youtubeController != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: AspectRatio(
-                        aspectRatio: 16 / 9,
-                        child: YoutubePlayer(controller: _youtubeController!),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-
-                  if (!_isYoutubeVideo &&
-                      _videoController != null &&
-                      _videoController!.value.isInitialized) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: AspectRatio(
-                        aspectRatio: _videoController!.value.aspectRatio,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            VideoPlayer(_videoController!),
-                            GestureDetector(
-                              onTap: () => setState(() {
-                                _videoController!.value.isPlaying
-                                    ? _videoController!.pause()
-                                    : _videoController!.play();
-                              }),
-                              child: Container(
-                                padding: const EdgeInsets.all(16),
-                                decoration: BoxDecoration(
-                                  color: Colors.black45,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: RedesignColors.primario50,
-                                    width: 2,
-                                  ),
-                                ),
-                                child: Icon(
-                                  _videoController!.value.isPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  color: RedesignColors.primario50,
-                                  size: 36,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-
                   // Photos section
-                  if (imageUrls.isNotEmpty) ...[
+                  if (stripImages.isNotEmpty) ...[
                     Text(
-                      'Fotos',
+                      heroImage != null ? 'Más fotos' : 'Fotos',
                       style: RedesignType.bodySm.copyWith(
                         color: RedesignColors.primario50,
                         fontWeight: FontWeight.w600,
@@ -1192,12 +1148,12 @@ class _ExerciseDetailSheetState extends ConsumerState<_ExerciseDetailSheet> {
                       height: 110,
                       child: PageView.builder(
                         controller: _pageController,
-                        itemCount: imageUrls.length,
+                        itemCount: stripImages.length,
                         onPageChanged: (i) =>
                             setState(() => _currentImageIndex = i),
                         itemBuilder: (context, index) => GestureDetector(
                           onTap: () =>
-                              _showFullImage(context, imageUrls[index]),
+                              _showFullImage(context, stripImages[index]),
                           child: Hero(
                             tag: 'exercise_img_$index',
                             child: Container(
@@ -1209,7 +1165,7 @@ class _ExerciseDetailSheetState extends ConsumerState<_ExerciseDetailSheet> {
                               ),
                               clipBehavior: Clip.antiAlias,
                               child: Image.network(
-                                imageUrls[index],
+                                stripImages[index],
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, __, ___) => const Icon(
                                   Icons.broken_image_rounded,
@@ -1221,12 +1177,12 @@ class _ExerciseDetailSheetState extends ConsumerState<_ExerciseDetailSheet> {
                         ),
                       ),
                     ),
-                    if (imageUrls.length > 1) ...[
+                    if (stripImages.length > 1) ...[
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: List.generate(
-                          imageUrls.length,
+                          stripImages.length,
                           (i) => Container(
                             margin: const EdgeInsets.symmetric(horizontal: 3),
                             width: 6,
@@ -1289,36 +1245,94 @@ class _ExerciseDetailSheetState extends ConsumerState<_ExerciseDetailSheet> {
     );
   }
 
-  Widget _buildHeroMedia(String? gifUrl) {
+  /// True only when a player was actually created (an unparseable URL must
+  /// not hide the photos behind an empty hero).
+  bool get _hasVideo =>
+      _youtubeController != null || _videoController != null;
+
+  Widget _buildHeroMedia(String? heroImage) {
     if (_isYoutubeVideo && _youtubeController != null) {
       return AspectRatio(
         aspectRatio: 16 / 9,
         child: YoutubePlayer(controller: _youtubeController!),
       );
     }
-    if (!_isYoutubeVideo &&
-        _videoController != null &&
-        _videoController!.value.isInitialized) {
-      return VideoPlayer(_videoController!);
+    if (_hasVideo && !_isYoutubeVideo && _videoController != null) {
+      final ready = _videoController!.value.isInitialized;
+      return AspectRatio(
+        aspectRatio: ready ? _videoController!.value.aspectRatio : 16 / 9,
+        child: !ready
+            ? const Center(
+                child: CircularProgressIndicator(
+                  color: RedesignColors.actionPrimary,
+                ),
+              )
+            : Stack(
+                alignment: Alignment.center,
+                children: [
+                  VideoPlayer(_videoController!),
+                  GestureDetector(
+                    onTap: () => setState(() {
+                      _videoController!.value.isPlaying
+                          ? _videoController!.pause()
+                          : _videoController!.play();
+                    }),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.black45,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: RedesignColors.primario50,
+                          width: 2,
+                        ),
+                      ),
+                      child: Icon(
+                        _videoController!.value.isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: RedesignColors.primario50,
+                        size: 36,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      );
     }
-    if (gifUrl != null && gifUrl.isNotEmpty) {
-      return Image.network(
-        gifUrl,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => const Center(
-          child: Icon(
-            Icons.play_circle_outline_rounded,
-            color: RedesignColors.primario400,
-            size: 48,
+    if (heroImage != null) {
+      return GestureDetector(
+        onTap: () => _showFullImage(context, heroImage),
+        child: SizedBox(
+          height: 300,
+          width: double.infinity,
+          child: Image.network(
+            heroImage,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Center(
+              child: Icon(
+                Icons.broken_image_rounded,
+                color: RedesignColors.primario400,
+                size: 40,
+              ),
+            ),
           ),
         ),
       );
     }
-    return const Center(
-      child: Icon(
-        Icons.play_circle_outline_rounded,
-        color: RedesignColors.primario400,
-        size: 48,
+    // No media at all: a compact placeholder, never a fake empty player.
+    return SizedBox(
+      height: 120,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 24),
+          child: Text(
+            'Sin multimedia',
+            style: RedesignType.bodySm.copyWith(
+              color: RedesignColors.primario400,
+            ),
+          ),
+        ),
       ),
     );
   }

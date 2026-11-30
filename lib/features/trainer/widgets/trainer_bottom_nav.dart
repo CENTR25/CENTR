@@ -23,17 +23,24 @@ class TrainerBottomNav extends StatelessWidget {
     this.onPlanesTap,
   });
 
-  static const double _barHeight = 88;
-  static const double _fabRaise = 22;
-  static const double _fabSize = 62;
-  static const double _topRadius = 32;
+  /// At or above this width (desktop web) the bar becomes a compact,
+  /// centred floating pill instead of the full-bleed phone bar.
+  static const double desktopBreakpoint = 900;
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width >= desktopBreakpoint;
     final safe = MediaQuery.of(context).padding.bottom;
+    final barHeight = compact ? 60.0 : 88.0;
+    final fabRaise = compact ? 14.0 : 22.0;
+    final fabSize = compact ? 46.0 : 62.0;
+    final bottomGap = compact ? 16.0 : 0.0;
+    final radius = compact
+        ? BorderRadius.circular(30)
+        : const BorderRadius.vertical(top: Radius.circular(32));
 
-    return SizedBox(
-      height: _barHeight + _fabRaise + safe,
+    final nav = SizedBox(
+      height: barHeight + fabRaise + safe + bottomGap,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -41,12 +48,11 @@ class TrainerBottomNav extends StatelessWidget {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: bottomGap,
             child: Container(
-              decoration: const BoxDecoration(
-                borderRadius:
-                    BorderRadius.vertical(top: Radius.circular(_topRadius)),
-                boxShadow: [
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                boxShadow: const [
                   BoxShadow(
                     color: Color(0x55000000),
                     blurRadius: 20,
@@ -55,12 +61,11 @@ class TrainerBottomNav extends StatelessWidget {
                 ],
               ),
               child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(_topRadius)),
+                borderRadius: radius,
                 child: BackdropFilter(
                   filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                   child: Container(
-                    height: _barHeight + safe,
+                    height: barHeight + safe,
                     padding: EdgeInsets.only(bottom: safe),
                     decoration: BoxDecoration(
                       color: RedesignColors.navbarBackground, // #01B69A @25%
@@ -71,6 +76,7 @@ class TrainerBottomNav extends StatelessWidget {
                           width: 1,
                         ),
                       ),
+                      borderRadius: compact ? radius : null,
                     ),
                     child: Row(
                       children: [
@@ -79,6 +85,7 @@ class TrainerBottomNav extends StatelessWidget {
                             icon: Icons.home_rounded,
                             label: 'Inicio',
                             isActive: active == TrainerNavTab.inicio,
+                            compact: compact,
                             onTap: onInicioTap,
                           ),
                         ),
@@ -88,6 +95,7 @@ class TrainerBottomNav extends StatelessWidget {
                             icon: null,
                             label: 'Alumnos',
                             isActive: active == TrainerNavTab.alumnos,
+                            compact: compact,
                             onTap: onAlumnosTap,
                           ),
                         ),
@@ -96,6 +104,7 @@ class TrainerBottomNav extends StatelessWidget {
                             icon: Icons.menu_book_rounded,
                             label: 'Planes',
                             isActive: active == TrainerNavTab.planes,
+                            compact: compact,
                             onTap: onPlanesTap,
                           ),
                         ),
@@ -116,8 +125,8 @@ class TrainerBottomNav extends StatelessWidget {
               child: GestureDetector(
                 onTap: onAlumnosTap,
                 child: Container(
-                  width: _fabSize,
-                  height: _fabSize,
+                  width: fabSize,
+                  height: fabSize,
                   decoration: BoxDecoration(
                     color: RedesignColors.actionPrimary,
                     shape: BoxShape.circle,
@@ -130,16 +139,28 @@ class TrainerBottomNav extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.groups_rounded,
                     color: RedesignColors.onActionPrimary,
-                    size: 26,
+                    size: compact ? 22 : 26,
                   ),
                 ),
               ),
             ),
           ),
         ],
+      ),
+    );
+
+    if (!compact) return nav;
+    // heightFactor keeps the Align as tall as the pill (Scaffold hands the
+    // bottomNavigationBar loose constraints up to the full screen height).
+    return Align(
+      alignment: Alignment.bottomCenter,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: nav,
       ),
     );
   }
@@ -150,12 +171,14 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool isActive;
   final VoidCallback? onTap;
+  final bool compact;
 
   const _NavItem({
     required this.icon,
     required this.label,
     required this.isActive,
     this.onTap,
+    this.compact = false,
   });
 
   @override
@@ -172,16 +195,18 @@ class _NavItem extends StatelessWidget {
         children: [
           // Reserve the icon slot so the centre label lines up with the sides.
           SizedBox(
-            height: 24,
-            child: icon == null ? null : Icon(icon, color: color, size: 24),
+            height: compact ? 20 : 24,
+            child: icon == null
+                ? null
+                : Icon(icon, color: color, size: compact ? 20 : 24),
           ),
-          const SizedBox(height: 5),
+          SizedBox(height: compact ? 3 : 5),
           Text(
             label,
             style: TextStyle(
               fontFamily: 'Metropolis',
               color: color,
-              fontSize: 15,
+              fontSize: compact ? 13 : 15,
               fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
             ),
           ),

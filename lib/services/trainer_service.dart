@@ -1267,6 +1267,37 @@ class TrainerService {
     });
   }
 
+  // ==================== FAVORITE MEALS ====================
+
+  /// The trainer's saved favorite meal options, newest first.
+  Future<List<Map<String, dynamic>>> getFavoriteMeals() async {
+    final res = await _client
+        .from('favorite_meals')
+        .select('id, title, description, calories, macros, image_url')
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(res);
+  }
+
+  /// Snapshot a meal_plan_items row as a reusable favorite.
+  Future<void> addFavoriteMeal(Map<String, dynamic> item) async {
+    final trainerId = await _getTrainerId();
+    if (trainerId == null) throw Exception('No se encontró el entrenador');
+    await _client.from('favorite_meals').insert({
+      'trainer_id': trainerId,
+      'title': (item['meal_title'] as String?)?.trim().isNotEmpty == true
+          ? item['meal_title']
+          : 'Comida',
+      'description': item['meal_description'],
+      'calories': item['calories'],
+      'macros': item['macros'],
+      'image_url': item['image_url'],
+    });
+  }
+
+  Future<void> deleteFavoriteMeal(String id) async {
+    await _client.from('favorite_meals').delete().eq('id', id);
+  }
+
   /// Update one meal item (generic field map).
   Future<void> updateMealPlanItem(
     String itemId,
@@ -2393,6 +2424,12 @@ final trainerServiceProvider = Provider<TrainerService>((ref) {
 });
 
 /// Provider for trainer's students
+/// Current trainer's favorite meals (RLS-scoped to the trainer).
+final favoriteMealsProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(trainerServiceProvider).getFavoriteMeals();
+});
+
 final myStudentsProvider = FutureProvider<List<Map<String, dynamic>>>((
   ref,
 ) async {

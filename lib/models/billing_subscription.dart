@@ -179,3 +179,25 @@ String billingStatusLabel(BillingStatus s, {int graceDays = 0}) {
       return 'Plan asignado por PRGS';
   }
 }
+
+/// Home-screen warning for the trainer's membership, or null when all is
+/// well (#6). Only states that need action: a failed charge (past due, inside
+/// grace), a paused sub, or one that has ended.
+String? billingAlertMessage(BillingSubscription? sub, DateTime now) {
+  if (sub == null) return null;
+  switch (sub.statusAt(now)) {
+    case BillingStatus.pastDue:
+      final d = sub.graceDaysLeft(now);
+      return d > 0
+          ? 'No pudimos cobrar tu membresía. Regularizá el pago en '
+              '$d ${d == 1 ? 'día' : 'días'} para no perder el acceso.'
+          : 'No pudimos cobrar tu membresía. Regularizá el pago para no '
+              'perder el acceso.';
+    case BillingStatus.paused:
+      return 'Tu membresía está pausada. Reactivala para seguir usando PRGS.';
+    case BillingStatus.expired:
+      return 'Tu membresía venció. Renovala para seguir sumando alumnos.';
+    default:
+      return null;
+  }
+}

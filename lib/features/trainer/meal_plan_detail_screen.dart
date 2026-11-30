@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/theme/theme_redesign.dart';
 import '../../core/constants/meal_times.dart';
+import '../../core/utils/meal_macros.dart';
 import '../../services/trainer_service.dart';
 import '../../services/storage_service.dart';
 import '../shared/redesign_toast.dart';
@@ -667,6 +668,11 @@ class _DayContent extends StatelessWidget {
               ),
             ),
           ] else ...[
+            _DayTotalCard(
+              totals: dayTotals(groupedByTime),
+              targetKcal: (plan['target_calories'] as num?)?.round(),
+            ),
+            const SizedBox(height: 16),
             for (final slot in slots) ...[
               _TimeSection(
                 label: slot.label,
@@ -679,6 +685,84 @@ class _DayContent extends StatelessWidget {
               const SizedBox(height: 16),
             ],
           ],
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// _DayTotalCard — day's kcal + macros (Op 1 of each meal slot)
+// ---------------------------------------------------------------------------
+
+class _DayTotalCard extends StatelessWidget {
+  final MacroTotals totals;
+  final int? targetKcal;
+
+  const _DayTotalCard({required this.totals, this.targetKcal});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget stat(String label, String value) => Expanded(
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: RedesignType.bodySm.copyWith(
+                  color: RedesignColors.primario50,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: RedesignType.label
+                    .copyWith(color: RedesignColors.primario300),
+              ),
+            ],
+          ),
+        );
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: RedesignColors.primario700,
+        borderRadius: BorderRadius.circular(RedesignRadius.card),
+        border: Border.all(
+          color: RedesignColors.secundario300.withValues(alpha: 0.18),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Total del día',
+            style: RedesignType.bodySm.copyWith(
+              color: RedesignColors.primario50,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              stat(
+                targetKcal != null ? 'de $targetKcal kcal' : 'kcal',
+                '${totals.kcal}',
+              ),
+              stat('Proteínas', '${fmtGrams(totals.p)} g'),
+              stat('Carbos', '${fmtGrams(totals.c)} g'),
+              stat('Grasas', '${fmtGrams(totals.f)} g'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Suma la Op 1 de cada comida.',
+            style: RedesignType.label.copyWith(
+              color: RedesignColors.primario400,
+              fontSize: 11,
+            ),
+          ),
         ],
       ),
     );
@@ -798,6 +882,7 @@ class _OptionCardState extends State<_OptionCard> {
     final item = widget.item;
     final title = (item['meal_title'] as String?) ?? 'Comida';
     final kcal = item['calories'] as int?;
+    final macroLine = macrosLabel(optionMacros(item));
     final desc = item['meal_description'] as String?;
     final imageUrl = item['image_url'] as String?;
 
@@ -867,10 +952,13 @@ class _OptionCardState extends State<_OptionCard> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        if (kcal != null) ...[
+                        if (kcal != null || macroLine.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(
-                            '$kcal kcal',
+                            [
+                              if (kcal != null) '$kcal kcal',
+                              if (macroLine.isNotEmpty) macroLine,
+                            ].join(' · '),
                             style: RedesignType.label.copyWith(
                                 color: RedesignColors.primario300),
                           ),
@@ -945,6 +1033,54 @@ class _OptionCardState extends State<_OptionCard> {
                         ),
                       ),
                       const SizedBox(width: 6),
+                      // #2: save this option as a reusable favorite.
+                      Consumer(builder: (context, ref, _) {
+                        final title =
+                            (widget.item['meal_title'] as String?)?.trim();
+                        final saved = ref
+                                .watch(favoriteMealsProvider)
+                                .valueOrNull
+                                ?.any((f) =>
+                                    (f['title'] as String?)?.trim() ==
+                                    title) ??
+                            false;
+                        return IconButton(
+                          tooltip: saved
+                              ? 'Ya está en favoritas'
+                              : 'Guardar en favoritas',
+                          icon: Icon(
+                              saved
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              color: RedesignColors.secundario300,
+                              size: 22),
+                          onPressed: saved
+                              ? null
+                              : () async {
+                                  // Capture before the await: this card can
+                                  // be disposed while the insert runs.
+                                  final messenger =
+                                      ScaffoldMessenger.of(context);
+                                  final container =
+                                      ProviderScope.containerOf(context);
+                                  final service =
+                                      ref.read(trainerServiceProvider);
+                                  try {
+                                    await service.addFavoriteMeal(widget.item);
+                                    container.invalidate(favoriteMealsProvider);
+                                    if (context.mounted) {
+                                      showRedesignToast(context,
+                                          title: 'Guardada en favoritas');
+                                    }
+                                  } catch (e) {
+                                    messenger.showSnackBar(SnackBar(
+                                      content: Text('No se pudo guardar: $e'),
+                                      backgroundColor: RedesignColors.danger,
+                                    ));
+                                  }
+                                },
+                        );
+                      }),
                       IconButton(
                         onPressed: widget.onCopy,
                         tooltip: 'Copiar a otros días',
@@ -1374,6 +1510,11 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
   final _nameController = TextEditingController();
   final _calController = TextEditingController();
   final _descController = TextEditingController();
+  // Manual macros (grams), only used when the option has no food lines;
+  // with food lines the macros are summed from them.
+  final _pController = TextEditingController();
+  final _cController = TextEditingController();
+  final _fController = TextEditingController();
 
   late String _selectedTime;
   String? _uploadedImageUrl;
@@ -1416,6 +1557,15 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
       } else {
         _descController.text = (item['meal_description'] as String?) ?? '';
         _nameTouched = true;
+        if (macros is Map) {
+          String g(String k) {
+            final v = _n(macros[k]);
+            return v > 0 ? _fmt(v) : '';
+          }
+          _pController.text = g('p');
+          _cController.text = g('c');
+          _fController.text = g('f');
+        }
       }
     }
   }
@@ -1425,6 +1575,9 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
     _nameController.dispose();
     _calController.dispose();
     _descController.dispose();
+    _pController.dispose();
+    _cController.dispose();
+    _fController.dispose();
     super.dispose();
   }
 
@@ -1454,6 +1607,54 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
     if (!_kcalTouched || _calController.text.trim().isEmpty) {
       _calController.text = _sumKcal.toString();
     }
+  }
+
+  // ── Favorite meals (#2) ────────────────────────────────────────────────────
+
+  Future<void> _openFavorites() async {
+    final fav = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      backgroundColor: RedesignColors.primario800,
+      isScrollControlled: true,
+      builder: (_) => const _FavoriteMealsSheet(),
+    );
+    if (fav == null || !mounted) return;
+    _applyFavorite(fav);
+  }
+
+  /// Replace the form with a saved favorite (title, kcal, foods/macros,
+  /// notes, photo). The trainer can still tweak it before saving.
+  void _applyFavorite(Map<String, dynamic> fav) {
+    setState(() {
+      _foods.clear();
+      _nameController.text = (fav['title'] ?? '').toString();
+      _nameTouched = true;
+      _calController.text = (fav['calories'] as num?)?.round().toString() ?? '';
+      _kcalTouched = true;
+      _uploadedImageUrl = fav['image_url'] as String? ?? _uploadedImageUrl;
+      final macros = fav['macros'];
+      final items = macros is Map ? macros['items'] : null;
+      _pController.clear();
+      _cController.clear();
+      _fController.clear();
+      if (items is List && items.isNotEmpty) {
+        for (final f in items) {
+          if (f is Map) _foods.add(Map<String, dynamic>.from(f));
+        }
+        _descController.text = (macros['notes'] ?? '').toString();
+      } else {
+        _descController.text = (fav['description'] ?? '').toString();
+        if (macros is Map) {
+          String g(String k) {
+            final v = _n(macros[k]);
+            return v > 0 ? _fmt(v) : '';
+          }
+          _pController.text = g('p');
+          _cController.text = g('c');
+          _fController.text = g('f');
+        }
+      }
+    });
   }
 
   // ── Add a food from Banco de alimentos ─────────────────────────────────────
@@ -1587,6 +1788,13 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
           'items': _foods,
           if (notes.isNotEmpty) 'notes': notes,
         };
+      } else {
+        double? g(TextEditingController c) =>
+            double.tryParse(c.text.trim().replaceAll(',', '.'));
+        final p = g(_pController), c = g(_cController), f = g(_fController);
+        if (p != null || c != null || f != null) {
+          macros = {'p': p ?? 0, 'c': c ?? 0, 'f': f ?? 0};
+        }
       }
 
       if (widget.editItem != null) {
@@ -1597,9 +1805,8 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
           'calories': kcal,
           'meal_description': desc,
           'time_of_day': _selectedTime,
-          // Food list emptied → drop stale items so the option is manual.
-          if (macros != null || (prevMacros is Map && prevMacros['items'] != null))
-            'macros': macros,
+          // Also clears previous items / manual P-C-G when the fields are emptied.
+          if (macros != null || prevMacros != null) 'macros': macros,
           if (_uploadedImageUrl != null) 'image_url': _uploadedImageUrl,
         });
       } else {
@@ -1765,6 +1972,19 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _openFavorites,
+                    style: TextButton.styleFrom(
+                      foregroundColor: RedesignColors.secundario300,
+                      minimumSize: const Size(0, 36),
+                    ),
+                    icon: const Icon(Icons.star_rounded, size: 18),
+                    label: const Text('Usar una comida favorita'),
+                  ),
+                ),
                 if (_foods.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   _FoodListCard(
@@ -1902,6 +2122,31 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
                     ),
                   ],
                 ),
+                // Manual macros when no food lines (with foods they're summed).
+                if (_foods.isEmpty) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (final (ctrl, hint) in [
+                        (_pController, 'Proteínas (g)'),
+                        (_cController, 'Carbos (g)'),
+                        (_fController, 'Grasas (g)'),
+                      ]) ...[
+                        if (ctrl != _pController) const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: ctrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            style: RedesignType.bodySm.copyWith(
+                                color: RedesignColors.primario50),
+                            decoration: InputDecoration(hintText: hint),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 // ── Momento del día pills ──────────────────────────────
@@ -2005,6 +2250,108 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
 
 
 
+/// Picker for the trainer's favorite meals; pops the chosen row.
+class _FavoriteMealsSheet extends ConsumerWidget {
+  const _FavoriteMealsSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final favsAsync = ref.watch(favoriteMealsProvider);
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.75,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+              child: Text(
+                'Comidas favoritas',
+                style: RedesignType.bodyMd.copyWith(
+                  color: RedesignColors.primario50,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Flexible(
+              child: favsAsync.when(
+                data: (favs) => favs.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                        child: Text(
+                          'Todavía no guardaste comidas. Tocá la ⭐ en una '
+                          'opción del plan para guardarla.',
+                          style: RedesignType.bodySm
+                              .copyWith(color: RedesignColors.primario300),
+                        ),
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.only(bottom: 16),
+                        children: [
+                          for (final f in favs)
+                            ListTile(
+                              onTap: () => Navigator.pop(context, f),
+                              title: Text(
+                                (f['title'] ?? 'Comida').toString(),
+                                style: RedesignType.bodySm.copyWith(
+                                  color: RedesignColors.primario50,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                [
+                                  if (f['calories'] != null)
+                                    '${f['calories']} kcal',
+                                  macrosLabel(optionMacros({
+                                    'calories': f['calories'],
+                                    'macros': f['macros'],
+                                  })),
+                                ].where((x) => x.isNotEmpty).join(' · '),
+                                style: RedesignType.label.copyWith(
+                                    color: RedesignColors.primario300),
+                              ),
+                              trailing: IconButton(
+                                tooltip: 'Quitar de favoritas',
+                                icon: const Icon(Icons.delete_outline_rounded,
+                                    color: RedesignColors.danger, size: 20),
+                                onPressed: () async {
+                                  final ok = await confirmDestructive(
+                                      context, 'Quitar de favoritas');
+                                  if (!ok) return;
+                                  await ref
+                                      .read(trainerServiceProvider)
+                                      .deleteFavoriteMeal(f['id'] as String);
+                                  ref.invalidate(favoriteMealsProvider);
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (e, _) => Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text('Error: $e',
+                      style: const TextStyle(color: RedesignColors.danger)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+double _num(dynamic v) =>
+    v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? 0;
+
 /// Food lines that make up one meal option + summed kcal/macros.
 class _FoodListCard extends StatelessWidget {
   final List<Map<String, dynamic>> foods;
@@ -2059,6 +2406,9 @@ class _FoodListCard extends StatelessWidget {
                           if ('${foods[i]['qty'] ?? ''}'.isNotEmpty)
                             '${foods[i]['qty']}',
                           '${foods[i]['kcal'] ?? 0} kcal',
+                          'P ${fmt(_num(foods[i]['p']))} · '
+                              'C ${fmt(_num(foods[i]['c']))} · '
+                              'G ${fmt(_num(foods[i]['f']))} g',
                         ].join(' · '),
                         style: RedesignType.label
                             .copyWith(color: RedesignColors.primario300),

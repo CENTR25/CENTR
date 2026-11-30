@@ -34,6 +34,8 @@ import 'trainer_finance_screen.dart';
 import 'help_screen.dart';
 import 'trainer_messages_screen.dart';
 import '../../../services/messaging_service.dart';
+import '../../../services/billing_service.dart';
+import '../../../models/billing_subscription.dart';
 import '../shared/redesign_toast.dart';
 import 'widgets/trainer_bottom_nav.dart';
 
@@ -156,15 +158,14 @@ class _HomeViewState extends ConsumerState<_HomeView> {
       orElse: () => null,
     );
 
-    final hasUnread = user?.id == null
-        ? false
-        : ref
-              .watch(unreadCountProvider(user!.id))
-              .maybeWhen(data: (n) => n > 0, orElse: () => false);
-
     final unreadMessages = ref
         .watch(trainerUnreadProvider)
         .maybeWhen(data: (n) => n, orElse: () => 0);
+
+    final billingAlert = billingAlertMessage(
+      ref.watch(billingSubscriptionProvider).valueOrNull,
+      DateTime.now(),
+    );
 
     return SingleChildScrollView(
       child: Column(
@@ -224,7 +225,6 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                   ),
                   const SizedBox(width: 12),
                   _HeaderBellButton(
-                    hasUnread: hasUnread,
                     onTap: () => _openNotifications(context),
                   ),
                   const SizedBox(width: 12),
@@ -246,6 +246,20 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Membership warning (failed charge / paused / expired).
+                if (billingAlert != null) ...[
+                  _BillingAlertBanner(
+                    message: billingAlert,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const MiSuscripcionScreen(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+
                 // Stat strip — Por revisar · Alumnos · Activos hoy
                 _StatStrip(
                   porRevisar: pendingReview,
@@ -383,11 +397,55 @@ class _HomeNovedadesFeed extends ConsumerWidget {
 
 // ── Home header widgets ─────────────────────────────────────────────────
 
-class _HeaderBellButton extends StatelessWidget {
-  final bool hasUnread;
+class _BillingAlertBanner extends StatelessWidget {
+  final String message;
   final VoidCallback onTap;
 
-  const _HeaderBellButton({required this.hasUnread, required this.onTap});
+  const _BillingAlertBanner({required this.message, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: RedesignColors.advertencia800,
+          borderRadius: BorderRadius.circular(RedesignRadius.card),
+          border: Border.all(
+            color: RedesignColors.advertencia300.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded,
+                color: RedesignColors.advertencia300, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: RedesignType.bodySm.copyWith(
+                  color: RedesignColors.advertencia300,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded,
+                color: RedesignColors.advertencia300),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the broadcast "send notification" sheet. No unread dot: the bell no
+/// longer lists incoming notifications (those live in Novedades).
+class _HeaderBellButton extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _HeaderBellButton({required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -411,23 +469,6 @@ class _HeaderBellButton extends StatelessWidget {
               color: RedesignColors.primario50,
               size: 22,
             ),
-            if (hasUnread)
-              Positioned(
-                top: 11,
-                right: 12,
-                child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: RedesignColors.actionPrimary,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: RedesignColors.primario700,
-                      width: 1.5,
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),
@@ -1840,24 +1881,189 @@ DateTime? _lastCheckIn(Map<String, dynamic> s) {
   return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
 }
 
+/// Novedades type filter groups (#12). `null` types = everything.
+enum _NovedadKind {
+  all('Todas', null),
+  checkIns('Check-ins', {NotificationType.checkInSubmitted}),
+  workouts('Entrenamientos', {NotificationType.workoutCompleted}),
+  weight('Peso', {NotificationType.weightLogged}),
+  students('Alumnos', {NotificationType.firstLogin, NotificationType.newStudent}),
+  payments('Pagos', {
+    NotificationType.paymentReceived,
+    NotificationType.subscriptionExpiring,
+  }),
+  streaks('Rachas', {NotificationType.streakAchievement});
+
+  final String label;
+  final Set<NotificationType>? types;
+  const _NovedadKind(this.label, this.types);
+}
+
+enum _NovedadPeriod {
+  all('Todo', null),
+  today('Hoy', 0),
+  week('7 días', 7),
+  month('30 días', 30);
+
+  final String label;
+  final int? days;
+  const _NovedadPeriod(this.label, this.days);
+}
+
 /// Full Novedades list behind home "Ver todas ›".
-class _AllNovedadesScreen extends ConsumerWidget {
+class _AllNovedadesScreen extends ConsumerStatefulWidget {
   final String userId;
 
   const _AllNovedadesScreen({required this.userId});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifsAsync = ref.watch(notificationsProvider(userId));
+  ConsumerState<_AllNovedadesScreen> createState() =>
+      _AllNovedadesScreenState();
+}
+
+class _AllNovedadesScreenState extends ConsumerState<_AllNovedadesScreen> {
+  _NovedadKind _kind = _NovedadKind.all;
+  _NovedadPeriod _period = _NovedadPeriod.all;
+  Map<String, dynamic>? _student; // athletes row, null = all students
+
+  bool _matches(NotificationModel n) {
+    final types = _kind.types;
+    if (types != null && !types.contains(n.type)) return false;
+    final days = _period.days;
+    if (days != null) {
+      final now = DateTime.now();
+      final from = DateTime(now.year, now.month, now.day)
+          .subtract(Duration(days: days));
+      if (n.createdAt.toLocal().isBefore(from)) return false;
+    }
+    final st = _student;
+    if (st != null) {
+      final d = n.data;
+      final hit = (d?['athlete_id'] != null && d!['athlete_id'] == st['id']) ||
+          (d?['student_id'] != null && d!['student_id'] == st['user_id']) ||
+          (d?['user_id'] != null && d!['user_id'] == st['user_id']);
+      if (!hit) return false;
+    }
+    return true;
+  }
+
+  Widget _chip(String label, bool selected, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected
+                ? RedesignColors.actionPrimary
+                : RedesignColors.primario700,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: RedesignType.label.copyWith(
+              color: selected
+                  ? RedesignColors.onActionPrimary
+                  : RedesignColors.primario200,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickStudent(List<Map<String, dynamic>> students) async {
+    final picked = await showModalBottomSheet<Map<String, dynamic>?>(
+      context: context,
+      backgroundColor: RedesignColors.primario800,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.7,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                title: Text('Todos los alumnos',
+                    style: RedesignType.bodySm
+                        .copyWith(color: RedesignColors.primario50)),
+                onTap: () => Navigator.pop(ctx, <String, dynamic>{}),
+              ),
+              for (final st in students)
+                ListTile(
+                  title: Text(
+                    (st['name'] ?? 'Sin nombre').toString(),
+                    style: RedesignType.bodySm
+                        .copyWith(color: RedesignColors.primario50),
+                  ),
+                  onTap: () => Navigator.pop(ctx, st),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _student = picked.isEmpty ? null : picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notifsAsync = ref.watch(notificationsProvider(widget.userId));
+    final students = ref.watch(myStudentsProvider).valueOrNull ?? const [];
     return _SimpleListScaffold(
       title: 'Novedades',
       body: notifsAsync.when(
-        data: (notifs) => notifs.isEmpty
-            ? const _EmptyListText('No hay novedades recientes')
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
-                children: [for (final n in notifs) _NovedadRow(notif: n)],
+        data: (notifs) {
+          final shown = notifs.where(_matches).toList();
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final k in _NovedadKind.values)
+                      _chip(k.label, _kind == k,
+                          () => setState(() => _kind = k)),
+                  ],
+                ),
               ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final p in _NovedadPeriod.values)
+                      _chip(p.label, _period == p,
+                          () => setState(() => _period = p)),
+                    _chip(
+                      _student == null
+                          ? 'Alumno: todos ▾'
+                          : '${_student!['name'] ?? 'Alumno'} ▾',
+                      _student != null,
+                      () => _pickStudent(students),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (shown.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 40),
+                  child: _EmptyListText(notifs.isEmpty
+                      ? 'No hay novedades recientes'
+                      : 'No hay novedades con estos filtros'),
+                )
+              else
+                for (final n in shown) _NovedadRow(notif: n),
+            ],
+          );
+        },
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => _EmptyListText('Error: $e'),
       ),

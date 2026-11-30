@@ -137,4 +137,38 @@ void main() {
   test('plan feature labels are not surfaced (gating pending)', () {
     expect(sub().plan!.featureLabels, isEmpty);
   });
+
+  group('billingAlertMessage', () {
+    test('past due inside grace warns with days left', () {
+      final m = billingAlertMessage(
+        sub(
+          status: 'past_due',
+          endsAt: '2026-11-20T00:00:00Z',
+          graceUntil: '2026-11-25T12:00:00Z',
+          lastPaymentAt: '2026-10-20T00:00:00Z',
+        ),
+        now,
+      );
+      expect(m, contains('No pudimos cobrar'));
+      expect(m, contains('2 días'));
+    });
+
+    test('healthy, manual-valid and missing subs show nothing', () {
+      expect(billingAlertMessage(sub(endsAt: '2026-12-20T00:00:00Z'), now),
+          isNull);
+      expect(
+          billingAlertMessage(
+              sub(source: 'manual', endsAt: '2026-12-20T00:00:00Z'), now),
+          isNull);
+      expect(billingAlertMessage(null, now), isNull);
+    });
+
+    test('expired sub warns', () {
+      expect(
+        billingAlertMessage(
+            sub(status: 'expired', endsAt: '2026-11-01T00:00:00Z'), now),
+        contains('venció'),
+      );
+    });
+  });
 }

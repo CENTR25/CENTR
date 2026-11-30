@@ -53,6 +53,14 @@ class ExerciseModel {
   bool get hasVideo => videoUrl != null && videoUrl!.isNotEmpty;
   bool get hasImages => imageUrls.isNotEmpty;
 
+  /// First non-empty photo URL, used as a still when there is no gif.
+  String? get firstImageUrl {
+    for (final u in imageUrls) {
+      if (u.trim().isNotEmpty) return u;
+    }
+    return null;
+  }
+
   /// Converts the relative paths produced by the source dataset into the
   /// public ExerciseDB URL. Absolute URLs are preserved as-is.
   String? get normalizedGifUrl => normalizeGifUrl(gifUrl, mediaId: mediaId);

@@ -372,3 +372,18 @@ Alan's "Noviembre observaciones" (14 items). Shipped all non-MP, non-design-bloc
 - No PRGS commission.
 
 **Consequences:** Block is enforced by the app gate AND restrictive RLS on 33 student data tables and storage.objects. Real MP webhooks for connected (OAuth) sellers are unproven until tested end to end. Needs secrets MP_CLIENT_ID / MP_CLIENT_SECRET / MP_OAUTH_REDIRECT_URI / MP_TOKEN_ENC_KEY.
+
+## ADR-0XX: Per-student check-in schedule (anchor + interval)
+
+**Status:** Accepted (2026-12-01). Migration `add_checkin_schedule.sql` applied to prod.
+
+**Context:** The next check-in was not stored anywhere. The student dashboard derived it as last check-in + 30 days, while the trainer "pending check-ins" list used a different hardcoded 7 days, so both sides disagreed. Alan asked for the trainer to set each student's check-in date and frequency (7 / 15 / 30 days or custom).
+
+**Decision:**
+- Model it as a schedule, not a roll-forward: `athletes.checkin_interval_days int NOT NULL DEFAULT 30 CHECK (1..90)` and `athletes.checkin_anchor_date date NULL` (NULL = registration date `athletes.created_at`). Due dates are `anchor + k * interval`.
+- One pure Dart rule, `computeCheckInSchedule` / `checkInScheduleForAthlete` in `lib/core/utils/check_in_schedule.dart`, used by the student Seguimiento card, the trainer pending list/stat and the new trainer card. The latest due date D on/before today is "done" if a check-in was submitted on/after `max(anchor, D - interval/2)` (half-interval early grace; check-ins before a re-anchor don't count); otherwise it is pending/overdue.
+- Trainer sets the date -> `checkin_anchor_date` = that date (re-anchors the whole cycle). Changing only the interval keeps the anchor. No DB trigger on check_ins.
+- `private.guard_athlete_billing_columns` extended so students cannot write the two new columns (RLS already scopes trainer writes to their own students).
+- Reminder is only the student home Seguimiento card (no push/email).
+
+**Consequences:** Student and trainer now agree on who is due. Existing students keep a 30-day interval but are now anchored on their registration date instead of their last check-in, so some due dates shift once. The trainer pending list no longer flags 15/30-day students weekly. The rule runs client-side (no server-side "overdue" query); if a server job ever needs it, port the same rule to SQL.

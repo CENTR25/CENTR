@@ -835,7 +835,9 @@ class _SeguimientoCard extends StatelessWidget {
                   ),
                 ] else ...[
                   Text(
-                    'Próximo check-in:',
+                    (status?.isPending ?? false)
+                        ? 'Check-in pendiente desde:'
+                        : 'Próximo check-in:',
                     style: RedesignType.label.copyWith(
                       color: RedesignColors.primario400,
                       fontSize: 14,

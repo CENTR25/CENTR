@@ -5,6 +5,8 @@ import '../shared/redesign_toast.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/billing_format.dart';
+import '../../core/utils/check_in_schedule.dart';
 import '../../widgets/check_in_photo.dart';
 import '../../services/trainer_service.dart';
 import '../student/student_check_in_history_screen.dart';
@@ -225,6 +227,8 @@ class _StudentDetailScreenState extends ConsumerState<StudentDetailScreen> {
                         ),
                         onEditRenewal: () =>
                             _showEditRenewalDateDialog(context, student),
+                        onEditCheckInSchedule: () =>
+                            _showEditCheckInScheduleDialog(context, student),
                         onToggleBlock: () =>
                             _toggleAccessBlock(context, student),
                         onPersonalizeRoutine: (id, title) =>
@@ -759,6 +763,55 @@ class _StudentDetailScreenState extends ConsumerState<StudentDetailScreen> {
     }
   }
 
+  void _showEditCheckInScheduleDialog(
+    BuildContext context,
+    Map<String, dynamic> student,
+  ) async {
+    final schedule = checkInScheduleForAthlete(
+      student,
+      lastCheckIn: asDate(student['last_check_in_at']),
+      today: DateTime.now(),
+    );
+    final result = await showDialog<_CheckInScheduleResult>(
+      context: context,
+      builder: (_) => _CheckInScheduleDialog(
+        initialDate: schedule.dueDate,
+        initialInterval: asInt(student['checkin_interval_days']) ??
+            kDefaultCheckInIntervalDays,
+      ),
+    );
+    if (result == null || !context.mounted) return;
+
+    try {
+      await ref.read(trainerServiceProvider).updateStudentCheckInSchedule(
+            widget.studentId,
+            anchorDate: result.anchorDate,
+            intervalDays: result.intervalDays,
+          );
+      ref.invalidate(studentDetailProvider(widget.studentId));
+      ref.invalidate(myStudentsProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Calendario de check-in actualizado'),
+            backgroundColor: RedesignColors.success,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10)),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: RedesignColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
 }
 
 // ---------------------------------------------------------------------------
@@ -1180,6 +1233,7 @@ class _PlanTab extends ConsumerWidget {
   final VoidCallback onEditCardio;
   final VoidCallback onEditSupplements;
   final VoidCallback onEditRenewal;
+  final VoidCallback onEditCheckInSchedule;
   final VoidCallback onToggleBlock;
   final void Function(String id, String title) onPersonalizeRoutine;
   final void Function(String id, String title) onPersonalizeMealPlan;
@@ -1193,6 +1247,7 @@ class _PlanTab extends ConsumerWidget {
     required this.onEditCardio,
     required this.onEditSupplements,
     required this.onEditRenewal,
+    required this.onEditCheckInSchedule,
     required this.onToggleBlock,
     required this.onPersonalizeRoutine,
     required this.onPersonalizeMealPlan,
@@ -1438,6 +1493,11 @@ class _PlanTab extends ConsumerWidget {
           _RenewalCard(
             student: student,
             onEdit: onEditRenewal,
+          ),
+          const SizedBox(height: 10),
+          _CheckInScheduleCard(
+            student: student,
+            onEdit: onEditCheckInSchedule,
           ),
           const SizedBox(height: 10),
           _AccessBlockCard(student: student, onToggle: onToggleBlock),
@@ -2429,6 +2489,336 @@ class _RenewalCard extends StatelessWidget {
                 fontFamily: 'Metropolis',
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Check-in schedule card (Plan tab, under Vencimiento)
+// ---------------------------------------------------------------------------
+
+String _ddmmyyyy(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+class _CheckInScheduleCard extends StatelessWidget {
+  final Map<String, dynamic> student;
+  final VoidCallback onEdit;
+
+  const _CheckInScheduleCard({required this.student, required this.onEdit});
+
+  @override
+  Widget build(BuildContext context) {
+    final interval = asInt(student['checkin_interval_days']) ??
+        kDefaultCheckInIntervalDays;
+    final schedule = checkInScheduleForAthlete(
+      student,
+      lastCheckIn: asDate(student['last_check_in_at']),
+      today: DateTime.now(),
+    );
+    final dateLabel = _ddmmyyyy(schedule.dueDate);
+    final statusColor =
+        schedule.isPending ? RedesignColors.danger : RedesignColors.success;
+
+    return _PlanCard(
+      title: 'Check-in',
+      onEdit: onEdit,
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: statusColor.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(RedesignRadius.iconBadge),
+            ),
+            child: Icon(
+              schedule.isPending
+                  ? Icons.warning_rounded
+                  : Icons.event_available_rounded,
+              color: statusColor,
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  schedule.isPending
+                      ? 'Pendiente desde el $dateLabel'
+                      : 'Próximo check-in: $dateLabel',
+                  style: const TextStyle(
+                    color: RedesignColors.primario50,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    fontFamily: 'Metropolis',
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Frecuencia: cada $interval día${interval == 1 ? '' : 's'}',
+                  style: const TextStyle(
+                    color: RedesignColors.primario300,
+                    fontSize: 13,
+                    fontFamily: 'Metropolis',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// [anchorDate] is null when the trainer left the date untouched (keeps the
+/// current anchor; only the interval changes).
+typedef _CheckInScheduleResult = ({DateTime? anchorDate, int intervalDays});
+
+class _CheckInScheduleDialog extends StatefulWidget {
+  final DateTime initialDate;
+  final int initialInterval;
+
+  const _CheckInScheduleDialog({
+    required this.initialDate,
+    required this.initialInterval,
+  });
+
+  @override
+  State<_CheckInScheduleDialog> createState() => _CheckInScheduleDialogState();
+}
+
+class _CheckInScheduleDialogState extends State<_CheckInScheduleDialog> {
+  static const _presets = [7, 15, 30];
+
+  late DateTime _date = widget.initialDate;
+  bool _dateChanged = false;
+  late bool _custom = !_presets.contains(widget.initialInterval);
+  late int _interval = widget.initialInterval;
+  late final _customCtrl = TextEditingController(
+    text: _custom ? '${widget.initialInterval}' : '',
+  );
+
+  @override
+  void dispose() {
+    _customCtrl.dispose();
+    super.dispose();
+  }
+
+  int? get _effectiveInterval {
+    if (!_custom) return _interval;
+    final v = int.tryParse(_customCtrl.text.trim());
+    if (v == null ||
+        v < kMinCheckInIntervalDays ||
+        v > kMaxCheckInIntervalDays) {
+      return null;
+    }
+    return v;
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: now.subtract(const Duration(days: 365)),
+      lastDate: now.add(const Duration(days: 365)),
+      helpText: 'Próximo check-in',
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: RedesignColors.actionPrimary,
+            onPrimary: RedesignColors.onActionPrimary,
+            surface: RedesignColors.primario700,
+            onSurface: RedesignColors.primario50,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked == null) return;
+    setState(() {
+      _date = picked;
+      _dateChanged = true;
+    });
+  }
+
+  Widget _chip(String label, bool selected, VoidCallback onTap) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      showCheckmark: false,
+      backgroundColor: RedesignColors.primario800,
+      selectedColor: RedesignColors.actionPrimary,
+      side: BorderSide(
+        color: selected
+            ? RedesignColors.actionPrimary
+            : RedesignColors.secundario300.withValues(alpha: 0.25),
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      labelStyle: TextStyle(
+        color: selected
+            ? RedesignColors.onActionPrimary
+            : RedesignColors.primario50,
+        fontFamily: 'Metropolis',
+        fontWeight: FontWeight.w600,
+        fontSize: 13,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final interval = _effectiveInterval;
+    return Theme(
+      data: RedesignTheme.theme,
+      child: AlertDialog(
+        backgroundColor: RedesignColors.primario700,
+        title: const Text(
+          'Calendario de check-in',
+          style: TextStyle(
+            color: RedesignColors.primario50,
+            fontFamily: 'Metropolis',
+          ),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Próximo check-in',
+                style: TextStyle(
+                  color: RedesignColors.primario300,
+                  fontSize: 13,
+                  fontFamily: 'Metropolis',
+                ),
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: _pickDate,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: RedesignColors.primario800,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.edit_calendar_rounded,
+                          color: RedesignColors.actionPrimary, size: 20),
+                      const SizedBox(width: 10),
+                      Text(
+                        _ddmmyyyy(_date),
+                        style: const TextStyle(
+                          color: RedesignColors.primario50,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: 'Metropolis',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Frecuencia',
+                style: TextStyle(
+                  color: RedesignColors.primario300,
+                  fontSize: 13,
+                  fontFamily: 'Metropolis',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final p in _presets)
+                    _chip('Cada $p días', !_custom && _interval == p,
+                        () => setState(() {
+                              _custom = false;
+                              _interval = p;
+                            })),
+                  _chip('Personalizado', _custom,
+                      () => setState(() => _custom = true)),
+                ],
+              ),
+              if (_custom) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _customCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  style: const TextStyle(
+                    color: RedesignColors.primario50,
+                    fontSize: 16,
+                    fontFamily: 'Metropolis',
+                  ),
+                  cursorColor: RedesignColors.secundario500,
+                  decoration: InputDecoration(
+                    hintText: 'Días',
+                    hintStyle:
+                        const TextStyle(color: RedesignColors.primario500),
+                    suffixText: 'días',
+                    suffixStyle:
+                        const TextStyle(color: RedesignColors.primario400),
+                    helperText:
+                        'Entre $kMinCheckInIntervalDays y $kMaxCheckInIntervalDays días',
+                    helperStyle:
+                        const TextStyle(color: RedesignColors.primario400),
+                    filled: true,
+                    fillColor: RedesignColors.primario800,
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                          color: RedesignColors.secundario500, width: 2),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(
+              foregroundColor: RedesignColors.primario300,
+            ),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: interval == null
+                ? null
+                : () => Navigator.pop<_CheckInScheduleResult>(context, (
+                      anchorDate: _dateChanged ? _date : null,
+                      intervalDays: interval,
+                    )),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: RedesignColors.actionPrimary,
+              foregroundColor: RedesignColors.onActionPrimary,
+              disabledBackgroundColor: RedesignColors.primario600,
+              minimumSize: const Size(0, 44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(30),
+              ),
+              elevation: 0,
+            ),
+            child: const Text('Guardar'),
           ),
         ],
       ),

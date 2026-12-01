@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:north_star/core/utils/check_in_schedule.dart';
 import 'package:north_star/services/supabase_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'storage_service.dart';
@@ -717,31 +718,39 @@ class StudentService {
     })
   >
   getCheckInStatus() async {
+    final userId = currentUserId;
     final lastDate = await getLastCheckInDate();
-    final now = DateTime.now();
     final isFirstCheckIn = lastDate == null;
 
     // The first check-in is an onboarding action, not an overdue check-in.
-    DateTime? dueDate;
-    if (lastDate != null) {
-      dueDate = DateTime(
-        lastDate.year,
-        lastDate.month,
-        lastDate.day,
-      ).add(const Duration(days: 30));
+    if (userId == null || isFirstCheckIn) {
+      return (
+        lastDate: lastDate,
+        dueDate: null,
+        isPending: false,
+        isFirstCheckIn: isFirstCheckIn,
+        daysOverdue: 0,
+      );
     }
 
-    final isPending =
-        dueDate != null &&
-        (now.isAfter(dueDate) || now.isAtSameMomentAs(dueDate));
-    final daysOverdue = isPending ? now.difference(dueDate).inDays : 0;
+    // Trainer-set schedule (interval + anchor); see check_in_schedule.dart.
+    final athlete = await _client
+        .from('athletes')
+        .select('created_at, checkin_interval_days, checkin_anchor_date')
+        .eq('user_id', userId)
+        .maybeSingle();
+    final schedule = checkInScheduleForAthlete(
+      athlete ?? const {},
+      lastCheckIn: lastDate,
+      today: DateTime.now(),
+    );
 
     return (
       lastDate: lastDate,
-      dueDate: dueDate,
-      isPending: isPending,
-      isFirstCheckIn: isFirstCheckIn,
-      daysOverdue: daysOverdue,
+      dueDate: schedule.dueDate,
+      isPending: schedule.isPending,
+      isFirstCheckIn: false,
+      daysOverdue: schedule.daysOverdue,
     );
   }
 

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_redesign.dart';
+import 'package:north_star/core/utils/billing_format.dart';
+import 'package:north_star/core/utils/check_in_schedule.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/supabase_service.dart';
 import '../../../services/app_settings_service.dart';
@@ -1102,13 +1104,7 @@ class _TeamSummarySectionState extends ConsumerState<_TeamSummarySection> {
     List<Map<String, dynamic>> students,
     WidgetRef ref,
   ) {
-    final sevenDaysAgo = DateTime.now().subtract(const Duration(days: 7));
-    final pending = students.where((s) {
-      final raw = s['last_check_in_at'] as String?;
-      if (raw == null) return true; // never checked in
-      final last = DateTime.tryParse(raw);
-      return last == null || last.isBefore(sevenDaysAgo);
-    }).toList();
+    final pending = students.where(_isPendingReview).toList();
 
     // Most overdue first: never-checked-in (null) at top, then oldest check-in.
     pending.sort((a, b) {
@@ -1868,18 +1864,18 @@ class _NovedadRow extends ConsumerWidget {
   }
 }
 
-/// "Por revisar" = student with a pending check-in (never, or > 7 days ago).
-/// Shared by the home stat count and the list it opens so they can't drift.
+/// "Por revisar" = student with a pending check-in: never checked in, or the
+/// per-student schedule (interval + anchor, see check_in_schedule.dart) has a
+/// due date without a check-in. Shared by the home stat count, the summary
+/// card and the list it opens so they can't drift.
 bool _isPendingReview(Map<String, dynamic> s) {
   final last = _lastCheckIn(s);
-  return last == null ||
-      last.isBefore(DateTime.now().subtract(const Duration(days: 7)));
+  if (last == null) return true;
+  return checkInScheduleForAthlete(s, lastCheckIn: last, today: DateTime.now())
+      .isPending;
 }
 
-DateTime? _lastCheckIn(Map<String, dynamic> s) {
-  final raw = s['last_check_in_at'] as String?;
-  return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
-}
+DateTime? _lastCheckIn(Map<String, dynamic> s) => asDate(s['last_check_in_at']);
 
 /// Novedades type filter groups (#12). `null` types = everything.
 enum _NovedadKind {
@@ -2098,7 +2094,7 @@ class _PendingReviewScreen extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
             children: [
               Text(
-                'Alumnos sin check-in en los últimos 7 días',
+                'Alumnos con check-in pendiente según su calendario',
                 style: RedesignType.label.copyWith(
                   color: RedesignColors.primario400,
                 ),

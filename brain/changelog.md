@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-01 — Per-student check-in schedule
+
+Trainer sets each student's next check-in date and frequency (7 / 15 / 30 days or custom 1-90) from a new "Check-in" card under "Próximo Vencimiento" in the student Plan tab. New columns `athletes.checkin_interval_days` / `checkin_anchor_date` (`add_checkin_schedule.sql`, applied to prod; student writes blocked by the guard trigger). One shared rule (`lib/core/utils/check_in_schedule.dart`) now drives the student Seguimiento card and the trainer pending check-ins list (replaces hardcoded 30 / 7 days). See ADR "Per-student check-in schedule".
+
 ## 2026-11-10 — Build: Editable Intake Form + Remove Onboarding Screen
 
 **What was built:** Full implementation of editable intake form schemas (Part 1) and removal of the height/weight onboarding screen (Part 2) per tasks/editable-intake-plan.md.

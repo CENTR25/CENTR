@@ -2068,6 +2068,27 @@ class TrainerService {
         .eq('id', athleteId);
   }
 
+  /// Set a student's check-in schedule (trainer-initiated). A non-null
+  /// [anchorDate] re-anchors the cycle (next check-in on that date, then every
+  /// [intervalDays]); null keeps the current anchor and only changes the
+  /// interval. Students are blocked from these columns by the
+  /// guard_athlete_billing_columns trigger.
+  Future<void> updateStudentCheckInSchedule(
+    String athleteId, {
+    DateTime? anchorDate,
+    required int intervalDays,
+  }) async {
+    await _client
+        .from('athletes')
+        .update({
+          'checkin_interval_days': intervalDays,
+          if (anchorDate != null)
+            'checkin_anchor_date':
+                '${anchorDate.year}-${anchorDate.month.toString().padLeft(2, '0')}-${anchorDate.day.toString().padLeft(2, '0')}',
+        })
+        .eq('id', athleteId);
+  }
+
   /// All of the trainer's athletes with the fields the finances dashboard
   /// needs: renewal date, monthly fee, and whether the student has paid in the
   /// current calendar month. Ordered by name.

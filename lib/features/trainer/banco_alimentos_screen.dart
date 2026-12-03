@@ -1028,7 +1028,7 @@ class _PickedPanelState extends State<_PickedPanel> {
                             children: [
                               Text(
                                 '${m['meal_title'] ?? ''}',
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: RedesignType.bodySm.copyWith(
                                   color: RedesignColors.primario50,
@@ -1041,6 +1041,8 @@ class _PickedPanelState extends State<_PickedPanel> {
                                   '${_num(m['calories']).round()} kcal',
                                   macrosLabel(optionMacros(m)),
                                 ].where((t) => t.isNotEmpty).join(' · '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: RedesignType.label.copyWith(
                                   color: RedesignColors.primario300,
                                 ),
@@ -1093,6 +1095,7 @@ class _PickedPanelState extends State<_PickedPanel> {
                                   '$n alimento${n == 1 ? '' : 's'} · $kcal kcal',
                                   if (totalMacros.isNotEmpty) totalMacros,
                                 ].join(' · '),
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: RedesignType.bodySm.copyWith(
                                   color: RedesignColors.primario50,

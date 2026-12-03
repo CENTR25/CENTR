@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/theme/theme_redesign.dart';
 import '../../core/constants/meal_times.dart';
@@ -838,6 +839,8 @@ class _DayTotalCard extends StatelessWidget {
 // _TimeSection — one meal slot (e.g. Desayuno)
 // ---------------------------------------------------------------------------
 
+const _kReorderHintSeenKey = 'meal_reorder_hint_seen';
+
 typedef _ReorderMeals = void Function(
     List<Map<String, dynamic>> slotItems, int oldIndex, int newIndex);
 
@@ -922,6 +925,7 @@ class _TimeSection extends StatelessWidget {
                 child: _OptionCard(
                   item: items[i],
                   opNumber: i + 1,
+                  showDragHandle: items.length > 1,
                   onEdit: () => onEdit(items[i]),
                   onCopy: () => onCopy(items[i]),
                   onDelete: () => onDelete(items[i]),
@@ -941,6 +945,7 @@ class _TimeSection extends StatelessWidget {
 class _OptionCard extends StatefulWidget {
   final Map<String, dynamic> item;
   final int opNumber;
+  final bool showDragHandle;
   final VoidCallback onEdit;
   final VoidCallback onCopy;
   final VoidCallback onDelete;
@@ -948,6 +953,7 @@ class _OptionCard extends StatefulWidget {
   const _OptionCard({
     required this.item,
     required this.opNumber,
+    this.showDragHandle = false,
     required this.onEdit,
     required this.onCopy,
     required this.onDelete,
@@ -988,6 +994,14 @@ class _OptionCardState extends State<_OptionCard> {
               padding: const EdgeInsets.all(14),
               child: Row(
                 children: [
+                  if (widget.showDragHandle) ...[
+                    const Icon(
+                      Icons.drag_indicator_rounded,
+                      size: 20,
+                      color: RedesignColors.primario400,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   // "Op N" badge
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -1911,6 +1925,18 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
         );
       }
 
+      // One-time hint the first time a meal is added: meals can be reordered.
+      var showReorderHint = false;
+      if (widget.editItem == null) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (!(prefs.getBool(_kReorderHintSeenKey) ?? false)) {
+            showReorderHint = true;
+            await prefs.setBool(_kReorderHintSeenKey, true);
+          }
+        } catch (_) {}
+      }
+
       widget.onSaved();
       if (!mounted) return;
       nav.pop();
@@ -1920,6 +1946,13 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
           title: widget.editItem != null
               ? '¡Guardado exitosamente!'
               : '¡Agregado exitosamente!',
+          subtitle: showReorderHint
+              ? 'Ahora podés ordenar las comidas: mantené presionada una y arrastrala.'
+              : null,
+          icon: showReorderHint ? Icons.drag_indicator_rounded : Icons.check_rounded,
+          duration: showReorderHint
+              ? const Duration(milliseconds: 4200)
+              : const Duration(milliseconds: 1700),
         );
       }
     } catch (e) {

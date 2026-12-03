@@ -4,6 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../core/theme/theme_redesign.dart';
 import '../../services/messaging_service.dart';
@@ -243,6 +244,166 @@ class _ChatAudioState extends ConsumerState<ChatAudio> {
           ),
         ],
       ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Video: a light tile in the bubble (nothing downloads until tapped), then a
+// full-screen player. Playback starts from the user's tap on the play button,
+// never automatically: iOS Safari only allows play() inside a gesture.
+// ---------------------------------------------------------------------------
+
+class ChatVideo extends StatelessWidget {
+  final String path;
+  const ChatVideo({super.key, required this.path});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => _ChatVideoPlayer(path: path),
+      )),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 220,
+          height: 150,
+          color: RedesignColors.primario900,
+          child: const Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.play_circle_fill_rounded,
+                  size: 52, color: RedesignColors.primario50),
+              SizedBox(height: 6),
+              Text('Video',
+                  style: TextStyle(
+                      color: RedesignColors.primario300, fontSize: 13)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatVideoPlayer extends ConsumerStatefulWidget {
+  final String path;
+  const _ChatVideoPlayer({required this.path});
+
+  @override
+  ConsumerState<_ChatVideoPlayer> createState() => _ChatVideoPlayerState();
+}
+
+class _ChatVideoPlayerState extends ConsumerState<_ChatVideoPlayer> {
+  VideoPlayerController? _ctrl;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    try {
+      final url = await ref.read(chatMediaUrlProvider(widget.path).future);
+      final c = VideoPlayerController.networkUrl(Uri.parse(url));
+      await c.initialize();
+      if (!mounted) {
+        c.dispose();
+        return;
+      }
+      c.addListener(() {
+        if (mounted) setState(() {});
+      });
+      setState(() => _ctrl = c);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _ctrl;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      body: Center(
+        child: _failed
+            ? const Text('No se pudo cargar el video',
+                style: TextStyle(color: Colors.white70))
+            : c == null
+                ? const CircularProgressIndicator(
+                    color: RedesignColors.actionPrimary)
+                : GestureDetector(
+                    onTap: () =>
+                        c.value.isPlaying ? c.pause() : c.play(),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        AspectRatio(
+                          aspectRatio: c.value.aspectRatio,
+                          child: VideoPlayer(c),
+                        ),
+                        if (!c.value.isPlaying)
+                          const Icon(Icons.play_circle_fill_rounded,
+                              size: 72, color: Colors.white70),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: VideoProgressIndicator(c,
+                              allowScrubbing: true,
+                              colors: const VideoProgressColors(
+                                  playedColor:
+                                      RedesignColors.actionPrimary)),
+                        ),
+                      ],
+                    ),
+                  ),
+      ),
+    );
+  }
+}
+
+/// Placeholder for a photo/video deleted by the 30-day retention job.
+class ChatMediaExpired extends StatelessWidget {
+  final bool isVideo;
+  final Color color;
+  const ChatMediaExpired(
+      {super.key, required this.isVideo, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(isVideo ? Icons.videocam_off_outlined : Icons.hide_image_outlined,
+            size: 18, color: color.withValues(alpha: 0.7)),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            isVideo
+                ? 'Video vencido (se borra a los 30 días)'
+                : 'Foto vencida (se borra a los 30 días)',
+            style: TextStyle(
+                color: color.withValues(alpha: 0.7),
+                fontSize: 13,
+                fontStyle: FontStyle.italic),
+          ),
+        ),
+      ],
     );
   }
 }

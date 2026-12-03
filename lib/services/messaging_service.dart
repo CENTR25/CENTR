@@ -42,9 +42,10 @@ class MessagingService {
     await _notifyRecipient(athleteId, senderRole, trimmed);
   }
 
-  /// Max upload sizes (bucket hard limit is 10 MB).
+  /// Max upload sizes (bucket hard limit is 50 MB).
   static const maxImageBytes = 5 * 1024 * 1024;
   static const maxAudioBytes = 10 * 1024 * 1024;
+  static const maxVideoBytes = 50 * 1024 * 1024;
   static const _bucket = 'chat-media';
 
   /// Upload a photo / voice note to the private chat-media bucket under the
@@ -52,13 +53,17 @@ class MessagingService {
   Future<void> sendAttachment({
     required String athleteId,
     required String senderRole,
-    required String type, // 'image' | 'audio'
+    required String type, // 'image' | 'audio' | 'video'
     required Uint8List bytes,
     required String extension,
     required String contentType,
     int? durationMs,
   }) async {
-    final max = type == 'image' ? maxImageBytes : maxAudioBytes;
+    final max = switch (type) {
+      'image' => maxImageBytes,
+      'video' => maxVideoBytes,
+      _ => maxAudioBytes,
+    };
     if (bytes.length > max) {
       throw Exception('Archivo demasiado grande');
     }

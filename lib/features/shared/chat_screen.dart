@@ -130,12 +130,89 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           );
     } catch (e) {
       if (kDebugMode) debugPrint('chat: send $type failed: $e');
-      _snack(type == 'image'
-          ? 'No se pudo enviar la foto'
-          : 'No se pudo enviar el audio');
+      _snack(switch (type) {
+        'image' => 'No se pudo enviar la foto',
+        'video' => 'No se pudo enviar el video',
+        _ => 'No se pudo enviar el audio',
+      });
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// Attach button: choose photo or video.
+  Future<void> _pickMedia() async {
+    if (_sending) return;
+    final kind = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: RedesignColors.primario900,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_outlined,
+                  color: RedesignColors.primario300),
+              title: Text('Foto',
+                  style: RedesignType.bodySm
+                      .copyWith(color: RedesignColors.primario50)),
+              onTap: () => Navigator.pop(ctx, 'image'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined,
+                  color: RedesignColors.primario300),
+              title: Text('Video',
+                  style: RedesignType.bodySm
+                      .copyWith(color: RedesignColors.primario50)),
+              subtitle: Text('Hasta 50 MB · se borra a los 30 días',
+                  style: RedesignType.label
+                      .copyWith(color: RedesignColors.primario400)),
+              onTap: () => Navigator.pop(ctx, 'video'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (kind == 'image') await _pickImage();
+    if (kind == 'video') await _pickVideo();
+  }
+
+  /// Video from the gallery. No client-side re-encoding is possible on the
+  /// web build, so the size cap is enforced here (bucket limit 50 MB).
+  Future<void> _pickVideo() async {
+    final XFile? x;
+    try {
+      x = await ImagePicker().pickVideo(
+        source: ImageSource.gallery,
+        maxDuration: const Duration(minutes: 1),
+      );
+    } catch (_) {
+      _snack('No se pudo abrir la galería');
+      return;
+    }
+    if (x == null) return;
+    final size = await x.length();
+    if (size > MessagingService.maxVideoBytes) {
+      _snack('El video es demasiado grande (máx. 50 MB)');
+      return;
+    }
+    final bytes = await x.readAsBytes();
+    final name = x.name.toLowerCase();
+    var mime = x.mimeType ?? '';
+    if (!mime.startsWith('video/')) {
+      mime = name.endsWith('.mov')
+          ? 'video/quicktime'
+          : name.endsWith('.webm')
+              ? 'video/webm'
+              : 'video/mp4';
+    }
+    final ext = switch (mime) {
+      'video/quicktime' => 'mov',
+      'video/webm' => 'webm',
+      _ => 'mp4',
+    };
+    if (ext == 'mp4') mime = 'video/mp4';
+    await _sendAttachment(type: 'video', bytes: bytes, ext: ext, mime: mime);
   }
 
   /// Photo from the gallery, downscaled + recompressed on pick (≤1600px,
@@ -341,7 +418,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     controller: _inputCtrl,
                     sending: _sending,
                     onSend: _send,
-                    onPickImage: _pickImage,
+                    onPickImage: _pickMedia,
                     onRecord: _startRecording,
                   ),
           ],
@@ -369,7 +446,8 @@ class _Bubble extends StatelessWidget {
           maxWidth: MediaQuery.of(context).size.width * 0.75,
         ),
         margin: const EdgeInsets.only(bottom: 10),
-        padding: message.isImage
+        padding: (message.isImage || message.isVideo) &&
+                !message.isMediaExpired
             ? const EdgeInsets.fromLTRB(4, 4, 10, 6)
             : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
@@ -385,7 +463,12 @@ class _Bubble extends StatelessWidget {
           crossAxisAlignment:
               mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
-            if (message.isImage) ChatImage(path: message.attachmentPath!),
+            if (message.isMediaExpired)
+              ChatMediaExpired(isVideo: message.isVideo, color: fg)
+            else if (message.isImage)
+              ChatImage(path: message.attachmentPath!)
+            else if (message.isVideo)
+              ChatVideo(path: message.attachmentPath!),
             if (message.isAudio)
               ChatAudio(
                 path: message.attachmentPath!,
@@ -393,7 +476,7 @@ class _Bubble extends StatelessWidget {
                 color: fg,
               ),
             if (message.body.trim().isNotEmpty) ...[
-              if (message.isImage || message.isAudio)
+              if (message.isImage || message.isAudio || message.isVideo)
                 const SizedBox(height: 6),
               Text(
                 message.body,
@@ -442,7 +525,7 @@ class _Composer extends StatelessWidget {
             SizedBox(
               height: 48,
               child: IconButton(
-                tooltip: 'Enviar foto',
+                tooltip: 'Enviar foto o video',
                 onPressed: sending ? null : onPickImage,
                 icon: const Icon(Icons.photo_outlined,
                     color: RedesignColors.primario300),

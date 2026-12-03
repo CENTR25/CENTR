@@ -317,28 +317,32 @@ class _StudentRoutineScreenState extends ConsumerState<StudentRoutineScreen> {
                   label: 'No tenés una rutina activa',
                 )
               : dayExercises.isEmpty
-              ? _RestDay(routineCardioNote: _routineCardioNote(routine))
+              ? _RestDay(routineCardioNote: _cardioNote())
               : _DayContent(
                   routine: routine,
                   dayNumber: _selectedDay,
                   dayExercises: dayExercises.cast<Map<String, dynamic>>(),
-                  routineCardioNote: _routineCardioNote(routine),
+                  routineCardioNote: _cardioNote(),
                 ),
         ),
       ],
     );
   }
 
-  /// Trainer-written cardio for the selected day of this routine: null when
-  /// the day isn't flagged in routines.cardio_days, '' when flagged without a
-  /// note, otherwise the routines.cardio_notes text for that day.
-  String? _routineCardioNote(Map<String, dynamic> routine) {
-    final days = ((routine['cardio_days'] as List?) ?? const [])
+  /// Cardio the trainer set on the student's profile (athletes.cardio_*) for
+  /// the selected weekday: null when the day isn't in cardio_days, '' when it
+  /// is but nothing was written, otherwise description + note. The student
+  /// profile is the single source of cardio; routines no longer carry it.
+  String? _cardioNote() {
+    final cardio = ref.watch(myCardioProvider).asData?.value;
+    if (cardio == null) return null;
+    final days = ((cardio['days'] as List?) ?? const [])
         .map((d) => (d as num).toInt());
     if (!days.contains(_selectedDay)) return null;
-    final notes = routine['cardio_notes'];
-    final note = notes is Map ? notes['$_selectedDay'] : null;
-    return note is String ? note.trim() : '';
+    return [
+      (cardio['description'] as String? ?? '').trim(),
+      (cardio['note'] as String? ?? '').trim(),
+    ].where((t) => t.isNotEmpty).join('\n');
   }
 
   /// Bottom-nav play FAB — the only start action on this screen. Resumes an
@@ -616,7 +620,7 @@ class _DayContent extends ConsumerWidget {
         ),
         const SizedBox(height: 18),
 
-        // Routine cardio for this day, written by the trainer in the routine.
+        // Cardio for this weekday, set by the trainer on the student profile.
         if (routineCardioNote != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 18),
@@ -653,7 +657,7 @@ class _DayContent extends ConsumerWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Rest day — empty state, plus the routine's cardio when the day is flagged
+// Rest day — empty state, plus the student's cardio when the day is flagged
 // ---------------------------------------------------------------------------
 
 class _RestDay extends StatelessWidget {
@@ -678,7 +682,7 @@ class _RestDay extends StatelessWidget {
   }
 }
 
-/// Amber card for the trainer's per-day routine cardio (routines.cardio_notes).
+/// Amber card for the student's cardio on this day (athletes.cardio_*).
 class _RoutineCardioCard extends StatelessWidget {
   final String note;
   const _RoutineCardioCard({required this.note});

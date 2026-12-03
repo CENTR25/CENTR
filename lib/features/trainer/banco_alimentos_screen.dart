@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/meal_macros.dart';
 import '../../core/utils/string_utils.dart';
 import '../../services/food_service.dart';
 import 'food_edit_sheet.dart';
@@ -990,7 +991,10 @@ class _PickedPanelState extends State<_PickedPanel> {
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
-    final kcal = items.fold<int>(0, (s, m) => s + _num(m['calories']).round());
+    final total = items.fold<MacroTotals>(
+        MacroTotals.zero, (s, m) => s + optionMacros(m));
+    final kcal = total.kcal;
+    final totalMacros = macrosLabel(total);
     final n = items.length;
 
     return Container(
@@ -1032,8 +1036,11 @@ class _PickedPanelState extends State<_PickedPanel> {
                                 ),
                               ),
                               Text(
-                                '${m['meal_description'] ?? ''} · '
-                                '${_num(m['calories']).round()} kcal',
+                                [
+                                  '${m['meal_description'] ?? ''}',
+                                  '${_num(m['calories']).round()} kcal',
+                                  macrosLabel(optionMacros(m)),
+                                ].where((t) => t.isNotEmpty).join(' · '),
                                 style: RedesignType.label.copyWith(
                                   color: RedesignColors.primario300,
                                 ),
@@ -1082,7 +1089,10 @@ class _PickedPanelState extends State<_PickedPanel> {
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
-                                '$n alimento${n == 1 ? '' : 's'} · $kcal kcal',
+                                [
+                                  '$n alimento${n == 1 ? '' : 's'} · $kcal kcal',
+                                  if (totalMacros.isNotEmpty) totalMacros,
+                                ].join(' · '),
                                 overflow: TextOverflow.ellipsis,
                                 style: RedesignType.bodySm.copyWith(
                                   color: RedesignColors.primario50,

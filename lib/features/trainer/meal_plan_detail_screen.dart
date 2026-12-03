@@ -124,6 +124,22 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
     return result == true;
   }
 
+  /// [item] as it exists in the plan being edited. If the gate just made a
+  /// personalized copy, [item] still belongs to the template, so return the
+  /// copy's option that was cloned from it (by cloned_from_item key).
+  Future<Map<String, dynamic>?> _itemInActivePlan(
+      Map<String, dynamic> plan, Map<String, dynamic> item) async {
+    if (_activePlanId == plan['id']) return item;
+    final copy =
+        await ref.read(trainerServiceProvider).getMealPlan(_activePlanId);
+    for (final i in (copy?['meal_plan_items'] as List? ?? const [])) {
+      if (i is Map && i['cloned_from_item'] == item['id']) {
+        return Map<String, dynamic>.from(i);
+      }
+    }
+    return null;
+  }
+
   // Returns true to proceed, false/null to cancel.
   Future<bool?> _showWhereToApplySheet(
       BuildContext context, Map<String, dynamic> plan) async {
@@ -219,8 +235,11 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
 
   void _showEditMealSheet(BuildContext context, Map<String, dynamic> plan,
       Map<String, dynamic> item) {
-    _checkEditGate(context, plan).then((allowed) {
+    _checkEditGate(context, plan).then((allowed) async {
       if (!allowed || !context.mounted) return;
+      // After personalizing, edit the student's copy of this option.
+      final target = await _itemInActivePlan(plan, item);
+      if (target == null || !context.mounted) return;
       showModalBottomSheet(
         context: context,
         isScrollControlled: true,
@@ -228,10 +247,10 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
         builder: (_) => _NuevaComidaSheet(
           planId: _activePlanId,
           slots: mealSlotsOf(plan, (plan['meal_plan_items'] as List?)),
-          dayNumber: (item['day_number'] as int?) ?? 1,
+          dayNumber: (target['day_number'] as int?) ?? 1,
           initialTime:
-              (item['time_of_day'] as String?) ?? 'breakfast',
-          editItem: item,
+              (target['time_of_day'] as String?) ?? 'breakfast',
+          editItem: target,
           onSaved: () {
             ref.invalidate(mealPlanDetailProvider(_activePlanId));
             ref.invalidate(myMealPlansProvider);
@@ -282,8 +301,8 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
     }
   }
 
-  Future<void> _deleteItem(
-      BuildContext context, Map<String, dynamic> plan, String itemId) async {
+  Future<void> _deleteItem(BuildContext context, Map<String, dynamic> plan,
+      Map<String, dynamic> item) async {
     final allowed = await _checkEditGate(context, plan);
     if (!allowed || !context.mounted) return;
     if (!await confirmDestructive(context, 'Eliminar comida') ||
@@ -291,7 +310,12 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
       return;
     }
     try {
-      await ref.read(trainerServiceProvider).removeMealPlanItem(itemId);
+      // After personalizing, delete the student's copy, never the template's.
+      final target = await _itemInActivePlan(plan, item);
+      if (target == null) return;
+      await ref
+          .read(trainerServiceProvider)
+          .removeMealPlanItem(target['id'] as String);
       ref.invalidate(mealPlanDetailProvider(_activePlanId));
       ref.invalidate(myMealPlansProvider);
       if (context.mounted) {
@@ -307,6 +331,41 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
         );
       }
     }
+  }
+
+  /// Reorder the options inside one meal slot (Op 1 / Op 2 …), mirroring the
+  /// routine exercise drag. Rewrites order_index 0..n-1 for the slot.
+  Future<void> _reorderSlot(BuildContext context, Map<String, dynamic> plan,
+      List<Map<String, dynamic>> slotItems, int oldIndex, int newIndex) async {
+    // newIndex already accounts for the removed item (onReorderItem).
+    if (newIndex == oldIndex) return;
+    final allowed = await _checkEditGate(context, plan);
+    if (!allowed || !context.mounted) return;
+    // After personalizing, reorder the student's copies of these options.
+    final ordered = <Map<String, dynamic>>[];
+    for (final it in slotItems) {
+      final t = await _itemInActivePlan(plan, it);
+      if (t == null) return;
+      ordered.add(t);
+    }
+    ordered.insert(newIndex, ordered.removeAt(oldIndex));
+    try {
+      final service = ref.read(trainerServiceProvider);
+      for (var i = 0; i < ordered.length; i++) {
+        if (ordered[i]['order_index'] != i) {
+          await service.updateMealPlanItem(
+              ordered[i]['id'] as String, {'order_index': i});
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Error al reordenar: $e'),
+            backgroundColor: RedesignColors.danger));
+      }
+    }
+    ref.invalidate(mealPlanDetailProvider(_activePlanId));
+    ref.invalidate(myMealPlansProvider);
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
@@ -588,8 +647,10 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                         _showEditMealSheet(context, plan, item),
                     onCopyMeal: (item) =>
                         _copyItem(context, plan, item, days),
-                    onDeleteMeal: (itemId) =>
-                        _deleteItem(context, plan, itemId),
+                    onDeleteMeal: (item) =>
+                        _deleteItem(context, plan, item),
+                    onReorderMeals: (slotItems, from, to) =>
+                        _reorderSlot(context, plan, slotItems, from, to),
                   ),
                 ),
               ],
@@ -613,7 +674,8 @@ class _DayContent extends StatelessWidget {
   final void Function(String time) onAddMeal;
   final void Function(Map<String, dynamic> item) onEditMeal;
   final void Function(Map<String, dynamic> item) onCopyMeal;
-  final void Function(String itemId) onDeleteMeal;
+  final void Function(Map<String, dynamic> item) onDeleteMeal;
+  final _ReorderMeals onReorderMeals;
 
   const _DayContent({
     required this.plan,
@@ -624,6 +686,7 @@ class _DayContent extends StatelessWidget {
     required this.onEditMeal,
     required this.onCopyMeal,
     required this.onDeleteMeal,
+    required this.onReorderMeals,
   });
 
   @override
@@ -681,6 +744,8 @@ class _DayContent extends StatelessWidget {
                 onEdit: onEditMeal,
                 onCopy: onCopyMeal,
                 onDelete: onDeleteMeal,
+                onReorder: (from, to) => onReorderMeals(
+                    groupedByTime[slot.key] ?? const [], from, to),
               ),
               const SizedBox(height: 16),
             ],
@@ -773,13 +838,17 @@ class _DayTotalCard extends StatelessWidget {
 // _TimeSection — one meal slot (e.g. Desayuno)
 // ---------------------------------------------------------------------------
 
+typedef _ReorderMeals = void Function(
+    List<Map<String, dynamic>> slotItems, int oldIndex, int newIndex);
+
 class _TimeSection extends StatelessWidget {
   final String label;
   final List<Map<String, dynamic>> items;
   final VoidCallback onAdd;
   final void Function(Map<String, dynamic>) onEdit;
   final void Function(Map<String, dynamic>) onCopy;
-  final void Function(String) onDelete;
+  final void Function(Map<String, dynamic>) onDelete;
+  final void Function(int oldIndex, int newIndex) onReorder;
 
   const _TimeSection({
     required this.label,
@@ -788,6 +857,7 @@ class _TimeSection extends StatelessWidget {
     required this.onEdit,
     required this.onCopy,
     required this.onDelete,
+    required this.onReorder,
   });
 
   @override
@@ -836,16 +906,29 @@ class _TimeSection extends StatelessWidget {
             ),
           ),
         ] else
-          for (int i = 0; i < items.length; i++) ...[
-            _OptionCard(
-              item: items[i],
-              opNumber: i + 1,
-              onEdit: () => onEdit(items[i]),
-              onCopy: () => onCopy(items[i]),
-              onDelete: () => onDelete(items[i]['id'] as String),
+          // Long-press + drag to swap Op 1 / Op 2, like routine exercises.
+          ReorderableListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            itemCount: items.length,
+            onReorderItem: onReorder,
+            itemBuilder: (context, i) => ReorderableDelayedDragStartListener(
+              key: ValueKey(items[i]['id']),
+              index: i,
+              child: Padding(
+                padding: EdgeInsets.only(
+                    bottom: i < items.length - 1 ? 8 : 0),
+                child: _OptionCard(
+                  item: items[i],
+                  opNumber: i + 1,
+                  onEdit: () => onEdit(items[i]),
+                  onCopy: () => onCopy(items[i]),
+                  onDelete: () => onDelete(items[i]),
+                ),
+              ),
             ),
-            if (i < items.length - 1) const SizedBox(height: 8),
-          ],
+          ),
       ],
     );
   }
@@ -1037,48 +1120,53 @@ class _OptionCardState extends State<_OptionCard> {
                       Consumer(builder: (context, ref, _) {
                         final title =
                             (widget.item['meal_title'] as String?)?.trim();
+                        // Favorites carry no FK to the option; match the
+                        // saved row by title (as before) so the star can
+                        // toggle it off again.
                         final saved = ref
-                                .watch(favoriteMealsProvider)
-                                .valueOrNull
-                                ?.any((f) =>
-                                    (f['title'] as String?)?.trim() ==
-                                    title) ??
-                            false;
+                            .watch(favoriteMealsProvider)
+                            .valueOrNull
+                            ?.where((f) =>
+                                (f['title'] as String?)?.trim() == title)
+                            .firstOrNull;
                         return IconButton(
-                          tooltip: saved
-                              ? 'Ya está en favoritas'
+                          tooltip: saved != null
+                              ? 'Quitar de favoritas'
                               : 'Guardar en favoritas',
                           icon: Icon(
-                              saved
+                              saved != null
                                   ? Icons.star_rounded
                                   : Icons.star_border_rounded,
                               color: RedesignColors.secundario300,
                               size: 22),
-                          onPressed: saved
-                              ? null
-                              : () async {
-                                  // Capture before the await: this card can
-                                  // be disposed while the insert runs.
-                                  final messenger =
-                                      ScaffoldMessenger.of(context);
-                                  final container =
-                                      ProviderScope.containerOf(context);
-                                  final service =
-                                      ref.read(trainerServiceProvider);
-                                  try {
-                                    await service.addFavoriteMeal(widget.item);
-                                    container.invalidate(favoriteMealsProvider);
-                                    if (context.mounted) {
-                                      showRedesignToast(context,
-                                          title: 'Guardada en favoritas');
-                                    }
-                                  } catch (e) {
-                                    messenger.showSnackBar(SnackBar(
-                                      content: Text('No se pudo guardar: $e'),
-                                      backgroundColor: RedesignColors.danger,
-                                    ));
-                                  }
-                                },
+                          onPressed: () async {
+                            // Capture before the await: this card can be
+                            // disposed while the write runs.
+                            final messenger = ScaffoldMessenger.of(context);
+                            final container =
+                                ProviderScope.containerOf(context);
+                            final service = ref.read(trainerServiceProvider);
+                            try {
+                              if (saved != null) {
+                                await service
+                                    .deleteFavoriteMeal(saved['id'] as String);
+                              } else {
+                                await service.addFavoriteMeal(widget.item);
+                              }
+                              container.invalidate(favoriteMealsProvider);
+                              if (context.mounted) {
+                                showRedesignToast(context,
+                                    title: saved != null
+                                        ? 'Quitada de favoritas'
+                                        : 'Guardada en favoritas');
+                              }
+                            } catch (e) {
+                              messenger.showSnackBar(SnackBar(
+                                content: Text('No se pudo guardar: $e'),
+                                backgroundColor: RedesignColors.danger,
+                              ));
+                            }
+                          },
                         );
                       }),
                       IconButton(

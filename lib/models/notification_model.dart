@@ -13,6 +13,7 @@ enum NotificationType {
   weightLogged,
   broadcast,
   message,
+  planningFinished,
   general;
   
   String get displayName {
@@ -37,6 +38,8 @@ enum NotificationType {
         return 'Mensaje del Entrenador';
       case NotificationType.message:
         return 'Mensaje';
+      case NotificationType.planningFinished:
+        return 'Planificación Finalizada';
       case NotificationType.general:
         return 'General';
     }
@@ -64,6 +67,8 @@ enum NotificationType {
         return Icons.campaign_rounded;
       case NotificationType.message:
         return Icons.chat_bubble_rounded;
+      case NotificationType.planningFinished:
+        return Icons.event_available_rounded;
       case NotificationType.general:
         return Icons.notifications_rounded;
     }
@@ -91,6 +96,8 @@ enum NotificationType {
         return AppColors.primaryLight;
       case NotificationType.message:
         return AppColors.info;
+      case NotificationType.planningFinished:
+        return AppColors.warning;
       case NotificationType.general:
         return AppColors.textLight;
     }

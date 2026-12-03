@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/theme_redesign.dart';
+import '../../../core/utils/planning.dart';
 import '../../../core/utils/string_utils.dart';
 import '../../../models/exercise_model.dart';
 import '../../../services/exercise_media_service.dart';
@@ -11,6 +12,7 @@ import '../../../services/storage_service.dart';
 import '../../../services/trainer_service.dart';
 import '../../services/muscle_group_service.dart';
 import '../../../widgets/exercise_gif_view.dart';
+import '../../../widgets/planning_duration_picker.dart';
 import '../../../widgets/weekday_picker.dart';
 import '../shared/redesign_toast.dart';
 import 'package:north_star/utils/exercise_category.dart';
@@ -175,14 +177,6 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
               ..sort((a, b) => (a['order_index'] as int? ?? 0)
                   .compareTo(b['order_index'] as int? ?? 0));
 
-            final List<int> cardioDays =
-                List<int>.from(routine['cardio_days'] ?? []);
-            final isCardioDay = cardioDays.contains(_currentDay);
-            final rawCardioNotes = routine['cardio_notes'];
-            final cardioNote = rawCardioNotes is Map
-                ? (rawCardioNotes['$_currentDay'] as String?) ?? ''
-                : '';
-
             // Per-day muscle-group titles keyed by day_number, shown under the
             // weekday and editable by tapping the header.
             final dayTitles = <int, String>{};
@@ -272,18 +266,6 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
                             ),
                           ],
                         ),
-                      ),
-
-                      // Cardio toggle
-                      _CardioBanner(
-                        // Keyed per day so the note field resets on day switch.
-                        key: ValueKey('cardio-$_currentDay'),
-                        routineId: widget.routineId,
-                        dayNumber: _currentDay,
-                        isCardioDay: isCardioDay,
-                        initialNote: cardioNote,
-                        onChanged: (val) =>
-                            _toggleCardio(routine, _currentDay, val),
                       ),
 
                       // Exercise list or empty state
@@ -466,38 +448,6 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Error al reordenar: $e')));
-      }
-    }
-  }
-
-  Future<void> _toggleCardio(
-    Map<String, dynamic> routine,
-    int dayNum,
-    bool isActive,
-  ) async {
-    final List<int> cardioDays =
-        List<int>.from(routine['cardio_days'] ?? []);
-
-    if (isActive) {
-      if (!cardioDays.contains(dayNum)) cardioDays.add(dayNum);
-    } else {
-      cardioDays.remove(dayNum);
-    }
-
-    try {
-      final service = ref.read(trainerServiceProvider);
-      await service.updateRoutine(widget.routineId, {
-        'cardio_days': cardioDays,
-      });
-      ref.invalidate(routineDetailProvider(widget.routineId));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error al actualizar cardio: $e'),
-            backgroundColor: RedesignColors.danger,
-          ),
-        );
       }
     }
   }
@@ -838,217 +788,6 @@ class _DayPillSelector extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// _CardioBanner — cardio toggle row
-// ---------------------------------------------------------------------------
-class _CardioBanner extends ConsumerStatefulWidget {
-  final String routineId;
-  final int dayNumber;
-  final bool isCardioDay;
-  final String initialNote;
-  final ValueChanged<bool> onChanged;
-
-  const _CardioBanner({
-    super.key,
-    required this.routineId,
-    required this.dayNumber,
-    required this.isCardioDay,
-    required this.initialNote,
-    required this.onChanged,
-  });
-
-  @override
-  ConsumerState<_CardioBanner> createState() => _CardioBannerState();
-}
-
-enum _NoteStatus { idle, pending, saving, saved, error }
-
-class _CardioBannerState extends ConsumerState<_CardioBanner> {
-  late final TextEditingController _noteController =
-      TextEditingController(text: widget.initialNote);
-  // Captured up-front so a pending note can still be flushed from dispose()
-  // (e.g. switching day / leaving the screen) without touching `ref`.
-  late final TrainerService _service;
-  late final ProviderContainer _container;
-  Timer? _debounce;
-  _NoteStatus _status = _NoteStatus.idle;
-  late String _lastSaved = widget.initialNote.trim();
-
-  @override
-  void initState() {
-    super.initState();
-    _service = ref.read(trainerServiceProvider);
-    _container = ProviderScope.containerOf(context, listen: false);
-  }
-
-  bool _disposed = false;
-
-  void _setStatus(_NoteStatus status) {
-    if (!_disposed && mounted) setState(() => _status = status);
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    if (_debounce?.isActive ?? false) {
-      _debounce!.cancel();
-      _persist(); // fire-and-forget flush; no setState after dispose
-    }
-    _noteController.dispose();
-    super.dispose();
-  }
-
-  void _onNoteChanged(String _) {
-    _debounce?.cancel();
-    _setStatus(_NoteStatus.pending);
-    _debounce = Timer(const Duration(milliseconds: 900), _persist);
-  }
-
-  Future<void> _persist() async {
-    _debounce?.cancel();
-    final text = _noteController.text.trim();
-    if (text == _lastSaved) {
-      _setStatus(_NoteStatus.idle);
-      return;
-    }
-    _setStatus(_NoteStatus.saving);
-    try {
-      await _service.setCardioNote(widget.routineId, widget.dayNumber, text);
-      _lastSaved = text;
-      _container.invalidate(routineDetailProvider(widget.routineId));
-      _setStatus(_NoteStatus.saved);
-    } catch (_) {
-      _setStatus(_NoteStatus.error);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isCardioDay = widget.isCardioDay;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Container(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: RedesignColors.primario800,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isCardioDay
-                ? RedesignColors.actionPrimary.withValues(alpha: 0.4)
-                : RedesignColors.secundario300.withValues(alpha: 0.12),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: isCardioDay
-                        ? RedesignColors.actionPrimary.withValues(alpha: 0.18)
-                        : RedesignColors.primario700,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.directions_run_rounded,
-                    color: isCardioDay
-                        ? RedesignColors.actionPrimary
-                        : RedesignColors.primario400,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Cardio para este día',
-                        style: RedesignType.bodySm.copyWith(
-                          color: RedesignColors.primario50,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        isCardioDay
-                            ? 'Marcado como día con cardio'
-                            : 'Sin cardio marcado',
-                        style: RedesignType.label
-                            .copyWith(color: RedesignColors.primario400),
-                      ),
-                    ],
-                  ),
-                ),
-                Switch(
-                  value: isCardioDay,
-                  onChanged: widget.onChanged,
-                  activeThumbColor: RedesignColors.onActionPrimary,
-                  activeTrackColor: RedesignColors.actionPrimary,
-                  inactiveThumbColor: RedesignColors.primario400,
-                  inactiveTrackColor:
-                      RedesignColors.primario600.withValues(alpha: 0.6),
-                ),
-              ],
-            ),
-            if (isCardioDay) ...[
-              const SizedBox(height: 10),
-              TextField(
-                controller: _noteController,
-                onChanged: _onNoteChanged,
-                onEditingComplete: _persist,
-                onTapOutside: (_) {
-                  if ((_debounce?.isActive ?? false) ||
-                      _status == _NoteStatus.error) {
-                    _persist();
-                  }
-                  FocusScope.of(context).unfocus();
-                },
-                minLines: 1,
-                maxLines: 3,
-                maxLength: 200,
-                textCapitalization: TextCapitalization.sentences,
-                style: RedesignType.bodySm
-                    .copyWith(color: RedesignColors.primario50),
-                decoration: const InputDecoration(
-                  hintText: '¿Qué cardio? Ej: 20 min cinta inclinada',
-                  counterText: '',
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  switch (_status) {
-                    _NoteStatus.idle => 'Se guarda automáticamente',
-                    _NoteStatus.pending => 'Cambios sin guardar…',
-                    _NoteStatus.saving => 'Guardando…',
-                    _NoteStatus.saved => '✓ Guardado',
-                    _NoteStatus.error => 'Error al guardar. Reintentá.',
-                  },
-                  style: RedesignType.label.copyWith(
-                    color: switch (_status) {
-                      _NoteStatus.saved => RedesignColors.success,
-                      _NoteStatus.error => RedesignColors.danger,
-                      _ => RedesignColors.primario400,
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// _EmptyDayState
-// ---------------------------------------------------------------------------
 class _EmptyDayState extends StatelessWidget {
   final VoidCallback onAddTap;
   const _EmptyDayState({required this.onAddTap});
@@ -1374,6 +1113,8 @@ class _EditRoutineSheetState extends ConsumerState<_EditRoutineSheet> {
   late final TextEditingController _objectiveController;
   final Set<int> _selectedWeekdays = {};
   late int _daysPerWeek;
+  // Default planning-block length (weeks) prefilled when assigning.
+  int? _durationWeeks;
   late String _level;
   String? _imageUrl;
   Uint8List? _pickedImageBytes;
@@ -1399,6 +1140,8 @@ class _EditRoutineSheetState extends ConsumerState<_EditRoutineSheet> {
         TextEditingController(text: widget.routine['objective'] ?? '');
     _selectedWeekdays.addAll(resolveWeekDays(widget.routine));
     _daysPerWeek = (widget.routine['days_per_week'] as int?) ?? 3;
+    _durationWeeks =
+        (widget.routine['default_duration_weeks'] as num?)?.toInt();
     _level = (widget.routine['level'] as String?) ?? 'beginner';
     _imageUrl = widget.routine['image_url'] as String?;
   }
@@ -1553,6 +1296,18 @@ class _EditRoutineSheetState extends ConsumerState<_EditRoutineSheet> {
               ],
             ),
           ],
+        const SizedBox(height: 20),
+
+        // Duración de la planificación (default when assigning)
+        Text(
+          'Duración de la planificación',
+          style: RedesignType.label.copyWith(color: RedesignColors.primario300),
+        ),
+        const SizedBox(height: 8),
+        PlanningDurationPicker(
+          value: _durationWeeks,
+          onChanged: (w) => setState(() => _durationWeeks = w),
+        ),
         const SizedBox(height: 20),
 
         // Nivel
@@ -1787,6 +1542,7 @@ class _EditRoutineSheetState extends ConsumerState<_EditRoutineSheet> {
         'objective': _objectiveController.text.trim(),
         'week_days': weekDays,
         'days_per_week': _daysPerWeek,
+        'default_duration_weeks': _durationWeeks,
         'level': _level,
         // Always written so "Quitar foto" (finalImageUrl == null) clears it.
         'image_url': (finalImageUrl?.isEmpty ?? true) ? null : finalImageUrl,
@@ -3202,12 +2958,21 @@ class _AssignToStudentsSheetState
     setState(() => _isLoading = true);
     try {
       final service = ref.read(trainerServiceProvider);
+      // Bulk assign starts today with the routine's default block length.
+      final weeks = (ref
+              .read(routineDetailProvider(widget.routineId))
+              .valueOrNull?['default_duration_weeks'] as num?)
+          ?.toInt();
+      final start = dateOnly(DateTime.now());
       await service.assignRoutineToMultipleStudents(
         athleteIds: _selectedStudentIds.toList(),
         routineId: widget.routineId,
+        startDate: start,
+        endDate: weeks == null ? null : planningEnd(start, weeks),
       );
 
       ref.invalidate(myStudentsProvider);
+      ref.invalidate(trainerPlanningsProvider);
       ref.invalidate(routineDetailProvider(widget.routineId));
 
       if (mounted) {

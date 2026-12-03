@@ -256,6 +256,15 @@ class TrainerService {
     });
   }
 
+  /// Remove one of a student's weight entries (see StudentService
+  /// .clearBodyWeight: clears the value, keeps the body_progress row).
+  Future<void> clearBodyWeight(String bodyProgressId) async {
+    await _client
+        .from('body_progress')
+        .update({'body_weight': null})
+        .eq('id', bodyProgressId);
+  }
+
   /// Permanently delete one of the trainer's students. Removes the auth user,
   /// which cascades to their profile and athlete rows. Server verifies the
   /// caller owns the athlete.
@@ -739,6 +748,7 @@ class TrainerService {
     String level = 'beginner',
     int daysPerWeek = 3,
     List<int> weekDays = const [1, 2, 3],
+    int? defaultDurationWeeks,
     File? imageFile,
     String? imageUrl, // NEW: Allow passing URL directly
     required StorageService storageService,
@@ -771,6 +781,7 @@ class TrainerService {
       'level': level,
       'week_days': weekDays,
       'days_per_week': daysPerWeek,
+      'default_duration_weeks': defaultDurationWeeks,
       'created_at': DateTime.now().toUtc().toIso8601String(),
       if (finalImageUrl != null) 'image_url': finalImageUrl,
     };
@@ -790,29 +801,6 @@ class TrainerService {
     Map<String, dynamic> updates,
   ) async {
     await _client.from('routines').update(updates).eq('id', routineId);
-  }
-
-  /// Set (or clear, when blank) the cardio prescription text for one routine
-  /// day. Stored in routines.cardio_notes keyed by the day number as string.
-  /// Read-modify-write against the DB so other days' notes are never lost.
-  Future<void> setCardioNote(String routineId, int dayNumber, String note) async {
-    final row = await _client
-        .from('routines')
-        .select('cardio_notes')
-        .eq('id', routineId)
-        .single();
-    final raw = row['cardio_notes'];
-    final notes = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
-    final trimmed = note.trim();
-    if (trimmed.isEmpty) {
-      notes.remove('$dayNumber');
-    } else {
-      notes['$dayNumber'] = trimmed;
-    }
-    await _client
-        .from('routines')
-        .update({'cardio_notes': notes})
-        .eq('id', routineId);
   }
 
   /// Delete routine
@@ -932,38 +920,134 @@ class TrainerService {
         .maybeSingle();
     if (athlete == null) throw Exception('Student not found');
 
-    final existingAssignment = await _client
-        .from('athlete_routines')
-        .select('id')
-        .eq('athlete_id', athleteId)
-        .eq('routine_id', routineId)
-        .order('start_date', ascending: false)
-        .limit(1)
-        .maybeSingle();
-
-    // 1. Deactivate every previous active routine for this student.
+    // 1. Deactivate every previous active routine for this student. Those
+    // rows stay as the history of past planning blocks.
     await _client
         .from('athlete_routines')
         .update({'is_active': false})
         .eq('athlete_id', athleteId)
         .eq('is_active', true);
 
-    final assignmentData = {
+    // 2. Each assignment is a new block (never overwrite a past one).
+    String day(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    await _client.from('athlete_routines').insert({
       'athlete_id': athleteId,
       'routine_id': routineId,
-      'start_date': start.toIso8601String(),
-      'end_date': endDate?.toIso8601String(),
+      'start_date': day(start),
+      'end_date': endDate == null ? null : day(endDate),
       'is_active': true,
-    };
+    });
+  }
 
-    if (existingAssignment != null) {
-      await _client
-          .from('athlete_routines')
-          .update(assignmentData)
-          .eq('id', existingAssignment['id']);
-    } else {
-      await _client.from('athlete_routines').insert(assignmentData);
+  // ==================== PLANNING BLOCKS ====================
+
+  static const _planningSelect =
+      'id, athlete_id, routine_id, start_date, end_date, is_active, '
+      'reviewed_at, created_at, '
+      'routines(title, week_days, days_per_week), planning_reviews(note)';
+
+  /// Flatten the trainer-only planning_reviews embed into `review_note`.
+  /// The note lives in its own table because students can read their own
+  /// athlete_routines rows; RLS hides planning_reviews from them.
+  static List<Map<String, dynamic>> _withReviewNote(List rows) => [
+        for (final r in rows)
+          () {
+            final m = Map<String, dynamic>.from(r as Map);
+            final pr = m.remove('planning_reviews');
+            final rev = pr is List ? (pr.isEmpty ? null : pr.first) : pr;
+            m['review_note'] = rev is Map ? rev['note'] as String? : null;
+            return m;
+          }(),
+      ];
+
+  /// Completed sessions (routine_id + started_at) of [athleteIds] since
+  /// [since], for week-by-week completion of planning blocks.
+  Future<List<Map<String, dynamic>>> _sessionsSince(
+      List<String> athleteIds, String since) async {
+    if (athleteIds.isEmpty) return const [];
+    final res = await _client
+        .from('workout_sessions')
+        .select('athlete_id, routine_id, started_at')
+        .inFilter('athlete_id', athleteIds)
+        .eq('is_completed', true)
+        .gte('started_at', since)
+        .order('started_at', ascending: true);
+    return List<Map<String, dynamic>>.from(res);
+  }
+
+  /// One student's planning blocks (newest first) + their completed sessions.
+  Future<Map<String, List<Map<String, dynamic>>>> getAthletePlannings(
+      String athleteId) async {
+    final blocks = _withReviewNote(await _client
+        .from('athlete_routines')
+        .select(_planningSelect)
+        .eq('athlete_id', athleteId)
+        .order('start_date', ascending: false)
+        .order('created_at', ascending: false));
+    final since = blocks.isEmpty
+        ? null
+        : blocks.map((b) => b['start_date'] as String).reduce(
+            (a, b) => a.compareTo(b) <= 0 ? a : b);
+    final sessions =
+        since == null ? <Map<String, dynamic>>[] : await _sessionsSince([athleteId], since);
+    return {'blocks': blocks, 'sessions': sessions};
+  }
+
+  /// Every dated planning block (end_date set) of this trainer's students,
+  /// with the student name, + the sessions needed to compute completion.
+  Future<Map<String, List<Map<String, dynamic>>>> getTrainerPlannings() async {
+    final trainerId = await _getTrainerId();
+    if (trainerId == null) return {'blocks': [], 'sessions': []};
+    final blocks = _withReviewNote(await _client
+        .from('athlete_routines')
+        .select('$_planningSelect, athletes!inner(name, trainer_id)')
+        .eq('athletes.trainer_id', trainerId)
+        .not('end_date', 'is', null)
+        .order('end_date', ascending: true));
+    if (blocks.isEmpty) return {'blocks': blocks, 'sessions': []};
+    final ids = {for (final b in blocks) b['athlete_id'] as String}.toList();
+    final since = blocks
+        .map((b) => b['start_date'] as String)
+        .reduce((a, b) => a.compareTo(b) <= 0 ? a : b);
+    return {'blocks': blocks, 'sessions': await _sessionsSince(ids, since)};
+  }
+
+  /// Change a block's dates (end null = open-ended). Re-arms the end
+  /// notification when the end moves.
+  Future<void> updatePlanningDates(
+      String athleteRoutineId, DateTime start, DateTime? end) async {
+    if (end != null && end.isBefore(start)) {
+      throw Exception('La fecha final no puede ser anterior a la inicial');
     }
+    String day(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    await _client.from('athlete_routines').update({
+      'start_date': day(start),
+      'end_date': end == null ? null : day(end),
+      'end_notified_at': null,
+    }).eq('id', athleteRoutineId);
+  }
+
+  /// Trainer's end-of-block review (empty note still marks it reviewed).
+  Future<void> reviewPlanning(String athleteRoutineId, String note) async {
+    final trimmed = note.trim();
+    final now = DateTime.now().toUtc().toIso8601String();
+    if (trimmed.isEmpty) {
+      await _client
+          .from('planning_reviews')
+          .delete()
+          .eq('athlete_routine_id', athleteRoutineId);
+    } else {
+      await _client.from('planning_reviews').upsert({
+        'athlete_routine_id': athleteRoutineId,
+        'note': trimmed,
+        'updated_at': now,
+      });
+    }
+    await _client
+        .from('athlete_routines')
+        .update({'reviewed_at': now}).eq('id', athleteRoutineId);
   }
 
   /// Assign routine to multiple students (Batch)
@@ -1458,6 +1542,7 @@ class TrainerService {
             'order_index': item['order_index'],
             'image_url': item['image_url'],
             'sort_order': item['sort_order'],
+            'cloned_from_item': item['id'],
           },
       ]);
     }
@@ -2465,6 +2550,16 @@ final myRequiredReadingProvider = FutureProvider<String?>((ref) async {
 });
 
 /// Provider for trainer's routines
+final athletePlanningsProvider = FutureProvider.autoDispose.family<
+    Map<String, List<Map<String, dynamic>>>, String>((ref, athleteId) {
+  return ref.watch(trainerServiceProvider).getAthletePlannings(athleteId);
+});
+
+final trainerPlanningsProvider =
+    FutureProvider.autoDispose<Map<String, List<Map<String, dynamic>>>>((ref) {
+  return ref.watch(trainerServiceProvider).getTrainerPlannings();
+});
+
 final myRoutinesProvider = FutureProvider<List<Map<String, dynamic>>>((
   ref,
 ) async {

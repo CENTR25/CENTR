@@ -5,6 +5,7 @@ import 'package:fl_chart/fl_chart.dart';
 
 import '../../core/theme/theme_redesign.dart';
 import '../../services/student_service.dart';
+import '../trainer/food_edit_sheet.dart' show confirmDestructive;
 import 'student_meal_plan_screen.dart';
 import 'student_training_nav.dart';
 import 'widgets/student_bottom_nav.dart';
@@ -249,7 +250,10 @@ class _StudentWeightScreenState extends ConsumerState<StudentWeightScreen> {
                         text:
                             'Ingresá un nuevo peso para guardar en el historial',
                       )
-                    : _HistoryCard(history: history),
+                    : _HistoryCard(
+                        history: history,
+                        onDelete: (entry) => _deleteWeight(ref, entry),
+                      ),
                 loading: () => const _HistoryPlaceholder(
                   text: 'Cargando…',
                 ),
@@ -262,6 +266,25 @@ class _StudentWeightScreenState extends ConsumerState<StudentWeightScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _deleteWeight(
+      WidgetRef ref, Map<String, dynamic> entry) async {
+    final ok = await confirmDestructive(context, 'Eliminar registro de peso');
+    if (!ok || !mounted) return;
+    try {
+      await ref
+          .read(studentServiceProvider)
+          .clearBodyWeight(entry['id'] as String);
+      ref.invalidate(myWeightHistoryProvider);
+      ref.invalidate(myAthleteProfileProvider);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('No se pudo eliminar. Intentá de nuevo.'),
+        backgroundColor: RedesignColors.danger,
+      ));
+    }
   }
 
   // ─── Success view ────────────────────────────────────────────────────────
@@ -398,7 +421,8 @@ enum _Range { oneMonth, threeMonths, all }
 
 class _HistoryCard extends StatefulWidget {
   final List<Map<String, dynamic>> history; // oldest-first, non-empty
-  const _HistoryCard({required this.history});
+  final void Function(Map<String, dynamic> entry) onDelete;
+  const _HistoryCard({required this.history, required this.onDelete});
 
   @override
   State<_HistoryCard> createState() => _HistoryCardState();
@@ -544,12 +568,13 @@ class _HistoryCardState extends State<_HistoryCard> {
       final d = _entryDate(data[i]);
       final prev = i > 0 ? _weight(data[i - 1]) : null;
       final delta = prev != null ? w - prev : null;
-      rows.add(_recordRow(d, w, delta));
+      rows.add(_recordRow(data[i], d, w, delta));
     }
     return Column(children: rows);
   }
 
-  Widget _recordRow(DateTime? date, double weight, double? delta) {
+  Widget _recordRow(
+      Map<String, dynamic> entry, DateTime? date, double weight, double? delta) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 9),
       child: Row(
@@ -595,6 +620,14 @@ class _HistoryCardState extends State<_HistoryCard> {
               fontFamily: 'Metropolis',
             ),
           ),
+          if (entry['id'] is String)
+            IconButton(
+              tooltip: 'Eliminar registro',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => widget.onDelete(entry),
+              icon: const Icon(Icons.delete_outline_rounded,
+                  color: RedesignColors.primario400, size: 20),
+            ),
         ],
       ),
     );

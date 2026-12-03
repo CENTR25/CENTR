@@ -190,17 +190,12 @@ class StudentService {
         .order('start_date', ascending: false)
         .limit(20);
 
-    // Use the newest assignment that has not expired. The limit/order makes
-    // old duplicate rows harmless while the date check prevents future plans
-    // from replacing the currently applicable routine.
-    final assignment = assignments.cast<Map<String, dynamic>>().firstWhere((
-      candidate,
-    ) {
-      final endDate = DateTime.tryParse(
-        candidate['end_date']?.toString() ?? '',
-      );
-      return endDate == null || !endDate.isBefore(now);
-    }, orElse: () => <String, dynamic>{});
+    // The newest active assignment that has started. An end_date is the end
+    // of a planning block, NOT an expiry: the student keeps training the same
+    // routine until the trainer reviews the block and assigns the next one.
+    final assignment = assignments.isEmpty
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(assignments.first);
 
     if (assignment.isEmpty) return null;
 
@@ -393,13 +388,23 @@ class StudentService {
 
     final response = await _client
         .from('body_progress')
-        .select('date, body_weight, created_at')
+        .select('id, date, body_weight, created_at')
         .eq('athlete_id', athleteId)
         .not('body_weight', 'is', null)
         .order('created_at', ascending: false)
         .limit(limit);
 
     return List<Map<String, dynamic>>.from(response).reversed.toList();
+  }
+
+  /// Remove one weight entry. Clears body_weight rather than deleting the row
+  /// so any photo/measurements logged on the same body_progress row survive;
+  /// every weight read filters `body_weight is not null`.
+  Future<void> clearBodyWeight(String bodyProgressId) async {
+    await _client
+        .from('body_progress')
+        .update({'body_weight': null})
+        .eq('id', bodyProgressId);
   }
 
   /// Returns the athlete's next renewal date, or null if not set.
@@ -996,20 +1001,44 @@ class StudentService {
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
-  /// IDs of meal_plan_items the athlete already ticked today
-  Future<Set<String>> getTodayMealCompletions() async {
+  /// Meals the athlete ticked today: meal_plan_item id -> the food lines they
+  /// adjusted after ticking (meal_completions.items), or null when they ate
+  /// the option as planned.
+  Future<Map<String, List<Map<String, dynamic>>?>>
+      getTodayMealCompletions() async {
     final athleteId = await _getAthleteId();
     if (athleteId == null) return {};
 
     final response = await _client
         .from('meal_completions')
-        .select('meal_plan_item_id')
+        .select('meal_plan_item_id, items')
         .eq('athlete_id', athleteId)
         .eq('completed_on', _todayDateStr);
 
     return {
-      for (final row in response) row['meal_plan_item_id'] as String,
+      for (final row in response)
+        row['meal_plan_item_id'] as String: row['items'] is List
+            ? [
+                for (final l in row['items'] as List)
+                  if (l is Map) Map<String, dynamic>.from(l),
+              ]
+            : null,
     };
+  }
+
+  /// Save the quantities the student actually ate for a meal ticked today.
+  Future<void> setMealCompletionItems(
+    String mealPlanItemId,
+    List<Map<String, dynamic>> items,
+  ) async {
+    final athleteId = await _getAthleteId();
+    if (athleteId == null) throw Exception('No athlete record');
+    await _client
+        .from('meal_completions')
+        .update({'items': items})
+        .eq('athlete_id', athleteId)
+        .eq('meal_plan_item_id', mealPlanItemId)
+        .eq('completed_on', _todayDateStr);
   }
 
   /// Tick or untick a meal for today
@@ -1356,7 +1385,8 @@ final checkInStatusProvider = FutureProvider<CheckInStatus>((ref) async {
 });
 
 /// Provider for the meals the athlete already ticked today
-final todayMealCompletionsProvider = FutureProvider<Set<String>>((ref) async {
+final todayMealCompletionsProvider =
+    FutureProvider<Map<String, List<Map<String, dynamic>>?>>((ref) async {
   final service = ref.read(studentServiceProvider);
   return service.getTodayMealCompletions();
 });

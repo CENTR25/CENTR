@@ -11,6 +11,8 @@ import '../../widgets/check_in_photo.dart';
 import '../../services/trainer_service.dart';
 import '../student/student_check_in_history_screen.dart';
 import 'routine_detail_screen.dart';
+import 'student_planning_screen.dart';
+import '../../core/utils/planning.dart';
 import 'meal_plan_detail_screen.dart';
 import 'assignment_sheets.dart';
 import 'alimentacion_sheet.dart';
@@ -18,6 +20,7 @@ import 'student_history_screen.dart';
 import 'intake_view_screen.dart';
 import 'check_in_comparison_screen.dart';
 import 'cardio_editor_screen.dart';
+import 'food_edit_sheet.dart' show confirmDestructive;
 import 'supplements_editor_screen.dart';
 import '../shared/chat_screen.dart';
 
@@ -242,6 +245,7 @@ class _StudentDetailScreenState extends ConsumerState<StudentDetailScreen> {
                         onRangeChanged: (r) =>
                             setState(() => _weightRange = r),
                         onAddWeight: () => _showAddWeightDialog(context),
+                        onDeleteWeight: (id) => _deleteWeight(context, id),
                         onSetAssignedDate: (id, raw) =>
                             _setAssignedDate(context, id, raw),
                       ),
@@ -491,6 +495,22 @@ class _StudentDetailScreenState extends ConsumerState<StudentDetailScreen> {
         activeMealPlan: activeMealPlan,
       ),
     );
+  }
+
+  Future<void> _deleteWeight(BuildContext context, String id) async {
+    final ok = await confirmDestructive(context, 'Eliminar registro de peso');
+    if (!ok || !context.mounted) return;
+    try {
+      await ref.read(trainerServiceProvider).clearBodyWeight(id);
+      ref.invalidate(studentDetailProvider(widget.studentId));
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('No se pudo eliminar: $e'),
+          backgroundColor: RedesignColors.danger,
+        ));
+      }
+    }
   }
 
   void _showAddWeightDialog(BuildContext context) {
@@ -1309,6 +1329,41 @@ class _PlanTab extends ConsumerWidget {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      // Planning block (dated weeks + review) for this routine.
+                      Builder(builder: (_) {
+                        final block =
+                            Map<String, dynamic>.from(activeRoutine as Map);
+                        final summary = summarizeBlock(block, const []);
+                        final endRaw = block['end_date'] as String?;
+                        final subtitle = switch (summary.status) {
+                          PlanningStatus.openEnded =>
+                            'Sin fecha de fin · tocá para planificar',
+                          PlanningStatus.inProgress =>
+                            'Semana ${summary.currentWeek} de '
+                                '${summary.weeks.length} · termina el '
+                                '${shortDate(DateTime.parse(endRaw!))}',
+                          _ => planningStatusLabel(summary.status),
+                        };
+                        return _PlanCardRow(
+                          icon: Icons.event_note_rounded,
+                          iconColor: summary.status ==
+                                  PlanningStatus.pendingReview
+                              ? RedesignColors.warning
+                              : RedesignColors.secundario300,
+                          title: 'Planificación',
+                          subtitle: subtitle,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => StudentPlanningScreen(
+                                athleteId: studentId,
+                                studentName: studentName,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
                       if (cardioDesc.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         _PlanCardRow(
@@ -1523,6 +1578,7 @@ class _ProgresoTab extends StatelessWidget {
   final _WeightRange weightRange;
   final ValueChanged<_WeightRange> onRangeChanged;
   final VoidCallback onAddWeight;
+  final ValueChanged<String> onDeleteWeight;
   final Future<void> Function(String id, String? raw) onSetAssignedDate;
 
   const _ProgresoTab({
@@ -1530,6 +1586,7 @@ class _ProgresoTab extends StatelessWidget {
     required this.weightRange,
     required this.onRangeChanged,
     required this.onAddWeight,
+    required this.onDeleteWeight,
     required this.onSetAssignedDate,
   });
 
@@ -1547,6 +1604,7 @@ class _ProgresoTab extends StatelessWidget {
             range: weightRange,
             onRangeChanged: onRangeChanged,
             onAddWeight: onAddWeight,
+            onDeleteWeight: onDeleteWeight,
           ),
           const SizedBox(height: 20),
 
@@ -1570,12 +1628,14 @@ class _WeightCard extends StatelessWidget {
   final _WeightRange range;
   final ValueChanged<_WeightRange> onRangeChanged;
   final VoidCallback onAddWeight;
+  final ValueChanged<String> onDeleteWeight;
 
   const _WeightCard({
     required this.student,
     required this.range,
     required this.onRangeChanged,
     required this.onAddWeight,
+    required this.onDeleteWeight,
   });
 
   DateTime? _entryDate(Map<String, dynamic> e) {
@@ -1898,6 +1958,49 @@ class _WeightCard extends StatelessWidget {
                 ),
               ),
             ),
+          // Individual weight entries, newest first, each removable.
+          if (plotted.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
+            const SizedBox(height: 8),
+            for (final e in plotted.reversed)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      () {
+                        final d = _entryDate(e);
+                        return d == null
+                            ? '-'
+                            : '${d.day} ${_monthAbbr[d.month - 1]} ${d.year}';
+                      }(),
+                      style: const TextStyle(
+                        color: RedesignColors.primario300,
+                        fontSize: 14,
+                        fontFamily: 'Metropolis',
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${_weight(e)!.toStringAsFixed(1)} kg',
+                    style: const TextStyle(
+                      color: RedesignColors.primario50,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'Metropolis',
+                    ),
+                  ),
+                  if (e['id'] is String)
+                    IconButton(
+                      tooltip: 'Eliminar registro',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => onDeleteWeight(e['id'] as String),
+                      icon: const Icon(Icons.delete_outline_rounded,
+                          color: RedesignColors.primario400, size: 20),
+                    ),
+                ],
+              ),
+          ],
         ],
       ),
     );

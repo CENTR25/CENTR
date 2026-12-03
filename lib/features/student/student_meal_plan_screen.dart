@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/meal_times.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/meal_macros.dart';
 import '../../services/student_service.dart';
 import 'student_training_nav.dart';
 import 'widgets/student_bottom_nav.dart';
@@ -336,6 +337,61 @@ class _DayViewState extends ConsumerState<_DayView> {
     }
   }
 
+  /// The trainer's food lines for an option (macros.items), or [] for
+  /// single-food / legacy options.
+  static List<Map<String, dynamic>> _plannedLines(dynamic item) {
+    final macros = item['macros'];
+    final lines = macros is Map ? macros['items'] : null;
+    return lines is List
+        ? [for (final l in lines) if (l is Map) Map<String, dynamic>.from(l)]
+        : const [];
+  }
+
+  /// Bullet list of the (possibly adjusted) food lines + the trainer's notes;
+  /// falls back to the stored description for options without food lines.
+  static String? _description(Map<String, dynamic> item) {
+    final lines = _plannedLines(item);
+    if (lines.isEmpty) return (item['meal_description'] as String?)?.trim();
+    final macros = item['macros'];
+    final notes = macros is Map ? '${macros['notes'] ?? ''}'.trim() : '';
+    return [
+      for (final l in lines)
+        '• ${l['name']}${'${l['qty'] ?? ''}'.isEmpty ? '' : ' — ${l['qty']}'}',
+      if (notes.isNotEmpty) notes,
+    ].join('\n');
+  }
+
+  Future<void> _editQuantities(
+      Map item, List<Map<String, dynamic>>? adjusted) async {
+    final id = item['id'] as String;
+    final result = await showModalBottomSheet<List<Map<String, dynamic>>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: RedesignColors.primario900,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _EditQuantitiesSheet(
+        title: (item['meal_title'] as String?) ?? 'Comida',
+        planned: _plannedLines(item),
+        adjusted: adjusted,
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      await ref
+          .read(studentServiceProvider)
+          .setMealCompletionItems(id, result);
+      ref.invalidate(todayMealCompletionsProvider);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('No se pudo guardar. Intentá de nuevo.'),
+        backgroundColor: RedesignColors.danger,
+      ));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final dayItems = widget.items
@@ -350,8 +406,9 @@ class _DayViewState extends ConsumerState<_DayView> {
     }
 
     // Confirmed completions from the server; pending overrides take precedence.
-    final confirmed =
-        ref.watch(todayMealCompletionsProvider).valueOrNull ?? const <String>{};
+    final completions = ref.watch(todayMealCompletionsProvider).valueOrNull ??
+        const <String, List<Map<String, dynamic>>?>{};
+    final confirmed = completions.keys.toSet();
 
     bool isDone(dynamic item) {
       final id = item['id'] as String?;
@@ -360,13 +417,36 @@ class _DayViewState extends ConsumerState<_DayView> {
       return confirmed.contains(id);
     }
 
-    int kcalOf(dynamic item) => (item['calories'] as num?)?.toInt() ?? 0;
+    // A ticked meal counts what the student says they ate (adjusted food
+    // lines on the completion) instead of the planned quantities.
+    Map<String, dynamic> eaten(dynamic item) {
+      final map = Map<String, dynamic>.from(item as Map);
+      final adjusted = isDone(item) ? completions[map['id']] : null;
+      if (adjusted == null) return map;
+      double sum(String k) => adjusted.fold<double>(
+          0, (s, l) => s + ((l[k] as num?)?.toDouble() ?? 0));
+      final macros = map['macros'];
+      return {
+        ...map,
+        'calories': sum('kcal').round(),
+        'macros': {
+          if (macros is Map) ...macros,
+          'p': sum('p'),
+          'c': sum('c'),
+          'f': sum('f'),
+          'items': adjusted,
+        },
+      };
+    }
+
+    int kcalOf(dynamic item) => optionMacros(eaten(item)).kcal;
 
     // Progress (per-item + plan target).
     final total = dayItems.length;
     final doneCount = dayItems.where(isDone).length;
-    final consumed =
-        dayItems.where(isDone).fold<int>(0, (s, i) => s + kcalOf(i));
+    final consumedTotals = dayItems.where(isDone).fold<MacroTotals>(
+        MacroTotals.zero, (s, i) => s + optionMacros(eaten(i)));
+    final consumed = consumedTotals.kcal;
     final hasTarget = widget.targetCalories != null && widget.targetCalories! > 0;
     final fraction = hasTarget
         ? (consumed / widget.targetCalories!).clamp(0.0, 1.0)
@@ -377,7 +457,11 @@ class _DayViewState extends ConsumerState<_DayView> {
     final ordered = [...dayItems]..sort((a, b) {
         final ao = mealSlotIndex(slots, a['time_of_day'] as String?);
         final bo = mealSlotIndex(slots, b['time_of_day'] as String?);
-        return ao.compareTo(bo);
+        final oc = ao.compareTo(bo);
+        if (oc != 0) return oc;
+        // Within a slot keep the trainer's Op 1 / Op 2 order.
+        return ((a['order_index'] as num?) ?? 0)
+            .compareTo((b['order_index'] as num?) ?? 0);
       });
     final groups = <String, List<dynamic>>{};
     for (final item in ordered) {
@@ -392,6 +476,7 @@ class _DayViewState extends ConsumerState<_DayView> {
           doneCount: doneCount,
           total: total,
           consumed: consumed,
+          macros: macrosLabel(consumedTotals),
           target: hasTarget ? widget.targetCalories : null,
           fraction: fraction,
         ),
@@ -405,11 +490,18 @@ class _DayViewState extends ConsumerState<_DayView> {
           for (final item in entry.value) ...[
             _MealRow(
               title: (item['meal_title'] as String?) ?? '',
-              description: (item['meal_description'] as String?)?.trim(),
+              description: _description(eaten(item)),
               imageUrl: (item['image_url'] as String?)?.trim(),
               isDone: isDone(item),
               onTap: item['id'] is String
                   ? () => _toggle(item['id'] as String, confirmed)
+                  : null,
+              onEditQuantities: isDone(item) &&
+                      confirmed.contains(item['id']) &&
+                      _plannedLines(item).any(
+                          (l) => parseQty(l['qty']?.toString()) != null)
+                  ? () => _editQuantities(
+                      item as Map, completions[item['id']])
                   : null,
             ),
             const SizedBox(height: 12),
@@ -429,6 +521,7 @@ class _ProgressCard extends StatelessWidget {
   final int doneCount;
   final int total;
   final int consumed;
+  final String macros; // consumed "P · C · G g", '' when none
   final int? target;
   final double fraction;
 
@@ -436,6 +529,7 @@ class _ProgressCard extends StatelessWidget {
     required this.doneCount,
     required this.total,
     required this.consumed,
+    required this.macros,
     required this.target,
     required this.fraction,
   });
@@ -482,6 +576,18 @@ class _ProgressCard extends StatelessWidget {
               ),
             ],
           ),
+          if (macros.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              macros,
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.primario300,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
@@ -552,6 +658,8 @@ class _MealRow extends StatelessWidget {
   final String? imageUrl;
   final bool isDone;
   final VoidCallback? onTap;
+  // Shown on ticked meals with food lines: adjust what was actually eaten.
+  final VoidCallback? onEditQuantities;
 
   const _MealRow({
     required this.title,
@@ -559,6 +667,7 @@ class _MealRow extends StatelessWidget {
     this.imageUrl,
     required this.isDone,
     required this.onTap,
+    this.onEditQuantities,
   });
 
   @override
@@ -617,6 +726,13 @@ class _MealRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (onEditQuantities != null)
+              IconButton(
+                tooltip: 'Editar cantidades',
+                onPressed: onEditQuantities,
+                icon: const Icon(Icons.edit_outlined,
+                    color: RedesignColors.secundario300, size: 20),
+              ),
             // Meal option photo thumbnail (trainer-attached)
             if (hasPhoto) ...[
               const SizedBox(width: 12),
@@ -708,6 +824,196 @@ class _CenteredState extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Edit quantities of a ticked meal — pops the adjusted food lines
+// ---------------------------------------------------------------------------
+
+class _EditQuantitiesSheet extends StatefulWidget {
+  final String title;
+  final List<Map<String, dynamic>> planned;
+  final List<Map<String, dynamic>>? adjusted;
+
+  const _EditQuantitiesSheet({
+    required this.title,
+    required this.planned,
+    required this.adjusted,
+  });
+
+  @override
+  State<_EditQuantitiesSheet> createState() => _EditQuantitiesSheetState();
+}
+
+class _EditQuantitiesSheetState extends State<_EditQuantitiesSheet> {
+  // One controller per planned line; null for free-text quantities.
+  late final List<TextEditingController?> _ctrls = [
+    for (var i = 0; i < widget.planned.length; i++)
+      parseQty(widget.planned[i]['qty']?.toString()) == null
+          ? null
+          : TextEditingController(text: fmtGrams(_initialAmount(i))),
+  ];
+
+  double _initialAmount(int i) {
+    final adj = widget.adjusted;
+    // Adjusted lines are stored in the planned order; fall back to the plan.
+    final source = adj != null && i < adj.length ? adj[i] : widget.planned[i];
+    return parseQty(source['qty']?.toString())?.amount ??
+        parseQty(widget.planned[i]['qty']?.toString())!.amount;
+  }
+
+  @override
+  void dispose() {
+    for (final c in _ctrls) {
+      c?.dispose();
+    }
+    super.dispose();
+  }
+
+  List<Map<String, dynamic>> _lines() => [
+        for (var i = 0; i < widget.planned.length; i++)
+          () {
+            final c = _ctrls[i];
+            final v = c == null
+                ? null
+                : double.tryParse(c.text.trim().replaceAll(',', '.'));
+            return v == null || v < 0
+                ? Map<String, dynamic>.from(widget.planned[i])
+                : scaleFoodLine(widget.planned[i], v);
+          }(),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = _lines();
+    final total = lines.fold<MacroTotals>(
+      MacroTotals.zero,
+      (s, l) => s + optionMacros({'calories': l['kcal'], 'macros': l}),
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          22, 20, 22, 20 + MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.title,
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.primario50,
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              '¿Cuánto comiste de cada alimento?',
+              style: TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.primario300,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (var i = 0; i < widget.planned.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${widget.planned[i]['name'] ?? ''}',
+                                  style: const TextStyle(
+                                    fontFamily: 'Metropolis',
+                                    color: RedesignColors.primario50,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  '${lines[i]['kcal'] ?? 0} kcal · '
+                                  'Plan: ${widget.planned[i]['qty'] ?? '-'}',
+                                  style: const TextStyle(
+                                    fontFamily: 'Metropolis',
+                                    color: RedesignColors.primario400,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          if (_ctrls[i] != null)
+                            SizedBox(
+                              width: 110,
+                              child: TextField(
+                                controller: _ctrls[i],
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                onChanged: (_) => setState(() {}),
+                                style: const TextStyle(
+                                    color: RedesignColors.primario50),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  suffixText: parseQty(widget.planned[i]
+                                              ['qty']
+                                          ?.toString())!
+                                      .unit,
+                                  filled: true,
+                                  fillColor: RedesignColors.primario700,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            Text(
+                              '${widget.planned[i]['qty'] ?? ''}',
+                              style: const TextStyle(
+                                  color: RedesignColors.primario300),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              [
+                '${total.kcal} kcal',
+                if (total.hasMacros) macrosLabel(total),
+              ].join(' · '),
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.secundario300,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, _lines()),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
       ),
     );
   }

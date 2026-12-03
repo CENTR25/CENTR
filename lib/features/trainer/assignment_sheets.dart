@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/planning.dart';
+import '../../widgets/planning_duration_picker.dart';
 import '../../services/trainer_service.dart';
 import 'student_detail_screen.dart';
 
@@ -17,9 +19,74 @@ class AssignRoutineSheet extends ConsumerStatefulWidget {
 
 class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
   String? _selectedRoutineId;
-  final DateTime _startDate = DateTime.now();
-  DateTime? _endDate;
+  DateTime _startDate = dateOnly(DateTime.now());
+  // Planning-block length in weeks (null = open-ended); prefilled from the
+  // routine's default_duration_weeks when a routine is picked.
+  int? _weeks;
   bool _isLoading = false;
+
+  DateTime? get _endDate =>
+      _weeks == null ? null : planningEnd(_startDate, _weeks!);
+
+  String _fmt(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  Future<void> _pickStart() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _startDate,
+      firstDate: DateTime.now().subtract(const Duration(days: 90)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) setState(() => _startDate = dateOnly(picked));
+  }
+
+  Widget _planningSection() {
+    final end = _endDate;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(22, 14, 22, 8),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+              color: RedesignColors.secundario300.withValues(alpha: 0.2)),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Planificación',
+                    style: RedesignType.bodySm.copyWith(
+                        color: RedesignColors.primario50,
+                        fontWeight: FontWeight.w700)),
+              ),
+              TextButton.icon(
+                onPressed: _pickStart,
+                icon: const Icon(Icons.event_rounded, size: 18),
+                label: Text('Inicio ${_fmt(_startDate)}'),
+              ),
+            ],
+          ),
+          PlanningDurationPicker(
+            // Re-key on routine change so the custom field resets.
+            key: ValueKey(_selectedRoutineId),
+            value: _weeks,
+            onChanged: (w) => setState(() => _weeks = w),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            end == null
+                ? 'Sin fecha de fin: la rutina queda asignada indefinidamente.'
+                : '${weeksLabel(_weeks!)} · del ${_fmt(_startDate)} al ${_fmt(end)}',
+            style: RedesignType.label
+                .copyWith(color: RedesignColors.primario300),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,9 +104,17 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
           if (routines.isEmpty) {
             return const _AssignEmpty(text: 'No tienes rutinas creadas.');
           }
-          return RadioGroup<String>(
+          return Column(
+            children: [
+              Expanded(
+                child: RadioGroup<String>(
             groupValue: _selectedRoutineId,
-            onChanged: (val) => setState(() => _selectedRoutineId = val),
+            onChanged: (val) => setState(() {
+              _selectedRoutineId = val;
+              final r = routines.firstWhere((r) => r['id'] == val,
+                  orElse: () => const {});
+              _weeks = (r['default_duration_weeks'] as num?)?.toInt();
+            }),
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
               itemCount: routines.length,
@@ -53,6 +128,10 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
                 );
               },
             ),
+                ),
+              ),
+              if (_selectedRoutineId != null) _planningSection(),
+            ],
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -77,6 +156,8 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
 
       // Invalidate student detail provider to refresh info
       ref.invalidate(studentDetailProvider(widget.studentId));
+      ref.invalidate(athletePlanningsProvider(widget.studentId));
+      ref.invalidate(trainerPlanningsProvider);
       ref.invalidate(myStudentsProvider);
 
       if (mounted) {

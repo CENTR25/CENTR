@@ -17,6 +17,7 @@ import '../../../services/storage_service.dart';
 import '../../../services/notification_providers.dart';
 import '../../../models/trainer_task_model.dart';
 import '../../../models/notification_model.dart';
+import '../../../widgets/planning_duration_picker.dart';
 import '../../../widgets/weekday_picker.dart';
 import 'student_detail_screen.dart';
 import 'routine_detail_screen.dart';
@@ -24,6 +25,7 @@ import 'meal_plan_detail_screen.dart';
 import 'nuevo_plan_screen.dart';
 import 'exercise_library_screen.dart';
 import 'trainer_agenda_screen.dart';
+import 'trainer_plannings_screen.dart';
 import 'required_reading_editor_screen.dart';
 import 'intake_editor_screen.dart';
 import 'mi_suscripcion_screen.dart';
@@ -317,6 +319,17 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                _SecondaryActionButton(
+                  icon: Icons.event_note_rounded,
+                  label: 'Planificaciones',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const TrainerPlanningsScreen(),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 28),
 
@@ -1859,6 +1872,8 @@ class _NovedadRow extends ConsumerWidget {
       return (Icons.event_rounded, RedesignColors.peligro300);
     case NotificationType.streakAchievement:
       return (Icons.local_fire_department_rounded, RedesignColors.advertencia400);
+    case NotificationType.planningFinished:
+      return (Icons.event_available_rounded, RedesignColors.advertencia400);
     case NotificationType.general:
       return (Icons.notifications_rounded, RedesignColors.primario300);
   }
@@ -3135,6 +3150,8 @@ class _CreateRoutineSheetState extends ConsumerState<_CreateRoutineSheet> {
   String _level = 'beginner';
   // Frequency (days per week) chosen in the dropdown.
   int _daysPerWeek = 3;
+  // Default planning-block length (weeks); null = open-ended.
+  int? _durationWeeks;
   // Selected training weekdays (1=Mon … 7=Sun). Defaults to Mon–Wed.
   final Set<int> _selectedWeekdays = {1, 2, 3};
   // Inline error: a SnackBar on the parent Scaffold renders BEHIND the modal
@@ -3237,6 +3254,7 @@ class _CreateRoutineSheetState extends ConsumerState<_CreateRoutineSheet> {
         level: _level,
         daysPerWeek: _daysPerWeek,
         weekDays: _selectedWeekdays.toList()..sort(),
+        defaultDurationWeeks: _durationWeeks,
         imageUrl: imageUrl,
         storageService: storageService,
       );
@@ -3522,6 +3540,28 @@ class _CreateRoutineSheetState extends ConsumerState<_CreateRoutineSheet> {
                         ],
                       ),
                     ],
+                  const SizedBox(height: 20),
+
+                  // Duración de la planificación
+                  Text(
+                    'Duración de la planificación',
+                    style: RedesignType.bodySm.copyWith(
+                      color: RedesignColors.primario300,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Se usa al asignarla: el alumno la sigue semana a semana '
+                    'con fechas, y al terminar la revisás.',
+                    style: RedesignType.label.copyWith(
+                      color: RedesignColors.primario400,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  PlanningDurationPicker(
+                    value: _durationWeeks,
+                    onChanged: (w) => setState(() => _durationWeeks = w),
+                  ),
                   const SizedBox(height: 32),
 
                   // Submit button

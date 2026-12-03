@@ -65,3 +65,30 @@ MacroTotals dayTotals(Map<String, List<Map<String, dynamic>>> bySlot) {
 String macrosLabel(MacroTotals t) => t.hasMacros
     ? 'P ${fmtGrams(t.p)} · C ${fmtGrams(t.c)} · G ${fmtGrams(t.f)} g'
     : '';
+
+/// Splits a food line's qty ("150 g", "1,5 u") into amount + unit; null when
+/// it doesn't start with a number (free text like "a gusto").
+({double amount, String unit})? parseQty(String? qty) {
+  final m = RegExp(r'^\s*(\d+(?:[.,]\d+)?)\s*(.*)$').firstMatch(qty ?? '');
+  if (m == null) return null;
+  final amount = double.tryParse(m.group(1)!.replaceAll(',', '.'));
+  if (amount == null || amount <= 0) return null;
+  return (amount: amount, unit: m.group(2)!.trim());
+}
+
+/// [planned] food line rescaled to [amount] of its own unit: kcal and macros
+/// scale linearly from the planned quantity.
+Map<String, dynamic> scaleFoodLine(Map<String, dynamic> planned, double amount) {
+  final q = parseQty(planned['qty']?.toString());
+  if (q == null) return Map<String, dynamic>.from(planned);
+  final k = amount / q.amount;
+  double r1(String key) => (_n(planned[key]) * k * 10).roundToDouble() / 10;
+  return {
+    ...planned,
+    'qty': '${fmtGrams(amount)}${q.unit.isEmpty ? '' : ' ${q.unit}'}',
+    'kcal': (_n(planned['kcal']) * k).round(),
+    'p': r1('p'),
+    'c': r1('c'),
+    'f': r1('f'),
+  };
+}

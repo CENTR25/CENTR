@@ -8,11 +8,14 @@ import '../core/utils/planning.dart';
 /// Trimestral / Otra (N semanas). [value] null = open-ended routine.
 /// With [onPickDates] it also offers "Fechas" (explicit start + end dates);
 /// [datesSelected] marks that pill as the active choice.
+/// Without [onPickDates] it offers "Fecha de fin" instead: pick an end date
+/// and it becomes the number of weeks counted from [start] (default today).
 class PlanningDurationPicker extends StatefulWidget {
   final int? value;
   final ValueChanged<int?> onChanged;
   final VoidCallback? onPickDates;
   final bool datesSelected;
+  final DateTime? start;
 
   const PlanningDurationPicker({
     super.key,
@@ -20,6 +23,7 @@ class PlanningDurationPicker extends StatefulWidget {
     required this.onChanged,
     this.onPickDates,
     this.datesSelected = false,
+    this.start,
   });
 
   @override
@@ -27,10 +31,39 @@ class PlanningDurationPicker extends StatefulWidget {
 }
 
 class _PlanningDurationPickerState extends State<PlanningDurationPicker> {
-  late bool _custom = widget.value != null &&
-      !planningPresets.any((p) => p.$2 == widget.value);
-  late final _ctrl = TextEditingController(
-      text: _custom ? '${widget.value}' : '');
+  static bool _isPreset(int? w) => planningPresets.any((p) => p.$2 == w);
+
+  // Not `late`: a lazy controller would first read `_custom` after tapping
+  // "Otra" (already true, value still null) and show the text "null".
+  late bool _custom = widget.value != null && !_isPreset(widget.value);
+  late final TextEditingController _ctrl = TextEditingController(
+      text: widget.value != null && !_isPreset(widget.value)
+          ? '${widget.value}'
+          : '');
+
+  DateTime get _start => dateOnly(widget.start ?? DateTime.now());
+
+  String _fmt(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  Future<void> _pickEnd() async {
+    final start = _start;
+    final current = widget.value;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: planningEnd(start, current ?? 4),
+      firstDate: start,
+      lastDate: planningEnd(start, 104),
+      helpText: 'Fecha de finalización',
+    );
+    if (picked == null || !mounted) return;
+    final weeks = planningWeeks(start, picked).clamp(1, 104);
+    setState(() {
+      _custom = !_isPreset(weeks);
+      _ctrl.text = _custom ? '$weeks' : '';
+    });
+    widget.onChanged(weeks);
+  }
 
   @override
   void dispose() {
@@ -90,9 +123,53 @@ class _PlanningDurationPickerState extends State<PlanningDurationPicker> {
             if (widget.onPickDates != null)
               // No state change here: a cancelled date picker keeps the
               // previous choice.
-              _pill('Fechas', widget.datesSelected, widget.onPickDates!),
+              _pill('Fechas', widget.datesSelected, widget.onPickDates!)
+            else
+              GestureDetector(
+                onTap: _pickEnd,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    borderRadius:
+                        BorderRadius.circular(RedesignRadius.buttonSm),
+                    border: Border.all(
+                      color: RedesignColors.secundario300
+                          .withValues(alpha: 0.4),
+                      width: 0.5,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.event_rounded,
+                          size: 16, color: RedesignColors.secundario300),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Fecha de fin',
+                        style: RedesignType.buttonSm.copyWith(
+                          color: RedesignColors.secundario300,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
+        // Templates have no start date yet: preview the end from today.
+        if (widget.onPickDates == null &&
+            widget.start == null &&
+            widget.value != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Si empieza hoy, termina el '
+            '${_fmt(planningEnd(_start, widget.value!))}',
+            style: RedesignType.label
+                .copyWith(color: RedesignColors.primario300),
+          ),
+        ],
         if (_custom && !widget.datesSelected) ...[
           const SizedBox(height: 10),
           SizedBox(

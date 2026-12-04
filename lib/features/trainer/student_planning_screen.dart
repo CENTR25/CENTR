@@ -317,6 +317,7 @@ class _EditDatesSheetState extends State<_EditDatesSheet> {
             const SizedBox(height: 14),
             PlanningDurationPicker(
               value: _weeks,
+              start: _start,
               onChanged: (w) => setState(() => _weeks = w),
             ),
             const SizedBox(height: 10),

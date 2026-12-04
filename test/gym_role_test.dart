@@ -102,7 +102,7 @@ void main() {
     expect(find.text('Por día · más movimiento los martes'), findsOneWidget);
     expect(find.text('Ana'), findsOneWidget);
     expect(find.text('Carla'), findsOneWidget);
-    expect(find.textContaining('Nunca entrenó'), findsOneWidget);
+    expect(find.textContaining('Sin entrenar en 90+ días'), findsOneWidget);
   });
 
   testWidgets('gym dashboard empty state', (tester) async {

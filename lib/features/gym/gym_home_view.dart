@@ -329,7 +329,7 @@ class _Dashboard extends StatelessWidget {
                           color: RedesignColors.primario50,
                           fontWeight: FontWeight.w600)),
                   subtitle: Text(
-                    '${s.trainerName} · ${s.lastSession == null ? 'Nunca entrenó' : 'Último: ${s.lastSession!.day} ${_months[s.lastSession!.month - 1]}'}',
+                    '${s.trainerName} · ${s.lastSession == null ? 'Sin entrenar en 90+ días' : 'Último: ${s.lastSession!.day} ${_months[s.lastSession!.month - 1]}'}',
                     style: RedesignType.label
                         .copyWith(color: RedesignColors.primario300),
                   ),

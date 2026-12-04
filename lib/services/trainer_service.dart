@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/analytics/analytics.dart';
 import 'supabase_service.dart';
 import 'storage_service.dart';
 import 'exercise_import.dart';
@@ -162,6 +164,34 @@ class TrainerService {
     debugPrint('✅ getMyStudents: Encontrados ${response.length} alumnos');
 
     return List<Map<String, dynamic>>.from(response);
+  }
+
+  /// Fires the one-time `first_student` marketing event.
+  ///
+  /// Students join on their own device via the invite link, so the trainer's
+  /// app only learns about them when it loads the list. [studentCount] comes
+  /// from that server read. The event is claimed with an atomic guarded update
+  /// of trainers.analytics_first_student_at (see
+  /// add_trainer_first_student_flag.sql), so it fires once per trainer even
+  /// across devices. Any failure (e.g. migration not applied) is swallowed.
+  Future<void> reportFirstStudentIfNew(int studentCount) async {
+    if (studentCount < 1) return;
+    try {
+      final trainerId = await _getTrainerId();
+      if (trainerId == null) return;
+      final claimed = await _client
+          .from('trainers')
+          .update({
+            'analytics_first_student_at':
+                DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', trainerId)
+          .isFilter('analytics_first_student_at', null)
+          .select('id');
+      if ((claimed as List).isNotEmpty) Analytics.firstStudent();
+    } catch (e) {
+      debugPrint('reportFirstStudentIfNew: ignored: $e');
+    }
   }
 
   /// Get student count for current trainer
@@ -938,6 +968,7 @@ class TrainerService {
       'end_date': endDate == null ? null : day(endDate),
       'is_active': true,
     });
+    Analytics.routineAssigned();
   }
 
   // ==================== PLANNING BLOCKS ====================
@@ -2540,7 +2571,10 @@ final myStudentsProvider = FutureProvider<List<Map<String, dynamic>>>((
   ref,
 ) async {
   final service = ref.watch(trainerServiceProvider);
-  return service.getMyStudents();
+  final students = await service.getMyStudents();
+  // Fire-and-forget: marketing event, must never delay or break the list.
+  unawaited(service.reportFirstStudentIfNew(students.length));
+  return students;
 });
 
 /// Provider for the trainer's own "Lectura Obligatoria" text.

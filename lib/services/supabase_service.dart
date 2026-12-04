@@ -47,13 +47,18 @@ class SupabaseService {
   /// notifies the trainer + admins exactly once when first_login_at goes from
   /// NULL to a value — never insert those notifications from the client too
   /// (that duplicated them, and this runs more than once per login).
-  Future<void> recordFirstLogin(String userId) async {
+  ///
+  /// Returns true only when THIS call claimed the first login (the guarded
+  /// update matched a row), so callers can fire one-time side effects.
+  Future<bool> recordFirstLogin(String userId) async {
     final now = DateTime.now().toUtc().toIso8601String();
-    await _client
+    final rows = await _client
         .from('profiles')
         .update({'first_login_at': now, 'last_login_at': now})
         .eq('id', userId)
-        .isFilter('first_login_at', null);
+        .isFilter('first_login_at', null)
+        .select('id');
+    return (rows as List).isNotEmpty;
   }
 
   /// Update last login time

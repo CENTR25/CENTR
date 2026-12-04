@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:north_star/core/utils/check_in_schedule.dart';
 import 'package:north_star/services/supabase_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/analytics/analytics.dart';
 import 'storage_service.dart';
 
 /// Service for student-specific operations
@@ -842,6 +843,7 @@ class StudentService {
             logData['reps_logs'], // Stores the recorded reps per exercise/set
       });
       debugPrint('✅ Workout session log saved successfully');
+      if (logData['is_completed'] == true) Analytics.studentSession();
 
       // Update Streak on successful completion
       if (logData['is_completed'] == true) {

@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/analytics/analytics.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/theme/theme_redesign.dart';
 import '../../models/billing_subscription.dart';
@@ -73,6 +75,7 @@ class _BillingReturnScreenState extends ConsumerState<BillingReturnScreen> {
         _timer?.cancel();
         await _supersedeOldSubscriptions(rows, target);
         _refreshProviders();
+        _trackPurchase(target);
         if (mounted) setState(() => _state = _ReturnState.confirmed);
         return;
       }
@@ -141,6 +144,31 @@ class _BillingReturnScreenState extends ConsumerState<BillingReturnScreen> {
         _upgradeNote =
             'No pudimos cancelar tu suscripción anterior. Cancelala desde "Mi suscripción" para no pagar dos veces.';
       }
+    }
+  }
+
+  /// Marketing `purchase` event. Only reached after the webhook flipped the
+  /// subscription to 'authorized' (never on checkout redirect alone). Guarded
+  /// per subscription id (localStorage) and by recency so revisiting
+  /// /billing/return later, or a poll that re-enters, can't double count.
+  /// No PII: just amount, currency and plan name.
+  Future<void> _trackPurchase(BillingSubscription sub) async {
+    final plan = sub.plan;
+    final created = sub.createdAt;
+    if (plan == null || sub.isManual || created == null) return;
+    if (DateTime.now().difference(created) > const Duration(hours: 24)) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'analytics_purchase_${sub.id}';
+      if (prefs.getBool(key) == true) return;
+      await prefs.setBool(key, true);
+      Analytics.purchase(
+        value: plan.price,
+        currency: plan.currencyId,
+        plan: plan.name,
+      );
+    } catch (_) {
+      // Analytics must never break the confirmation screen.
     }
   }
 

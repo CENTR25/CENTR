@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/analytics/analytics.dart';
 import '../core/constants/app_constants.dart';
 import '../models/user_model.dart';
 import 'supabase_service.dart';
@@ -152,7 +153,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
         // Record first login if applicable
         if (isFirstLogin) {
           debugPrint('👤 LoadProfile: Es primer login, registrando...');
-          await _supabaseService.recordFirstLogin(userId);
+          final claimed = await _supabaseService.recordFirstLogin(userId);
+          // Trainers are provisioned by an admin, so their first login (after
+          // the invitation link) is the moment they "finish signing up".
+          if (claimed && user.role == UserRole.trainer) {
+            Analytics.trainerSignUp();
+          }
         } else {
           await _supabaseService.updateLastLogin(userId);
         }

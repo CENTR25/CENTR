@@ -11,6 +11,7 @@ import 'package:north_star/core/utils/billing_format.dart';
 import 'package:north_star/core/utils/check_in_schedule.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/supabase_service.dart';
+import '../../../services/gym_service.dart';
 import '../../../services/app_settings_service.dart';
 import '../../../services/trainer_service.dart';
 import '../../../services/storage_service.dart';
@@ -166,10 +167,14 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         .watch(trainerUnreadProvider)
         .maybeWhen(data: (n) => n, orElse: () => 0);
 
-    final billingAlert = billingAlertMessage(
-      ref.watch(billingSubscriptionProvider).valueOrNull,
-      DateTime.now(),
-    );
+    // Profes de sala don't pay a trainer subscription: no billing banner.
+    final isGymTrainer = ref.watch(myTrainerGymProvider).valueOrNull != null;
+    final billingAlert = isGymTrainer
+        ? null
+        : billingAlertMessage(
+            ref.watch(billingSubscriptionProvider).valueOrNull,
+            DateTime.now(),
+          );
 
     return SingleChildScrollView(
       child: Column(
@@ -3611,6 +3616,7 @@ class _ProfileView extends ConsumerWidget {
       orElse: () => 0,
     );
 
+    final gym = ref.watch(myTrainerGymProvider).valueOrNull;
     final sub = subAsync.maybeWhen(data: (s) => s, orElse: () => null);
     final plan = sub?['subscription_plans'] as Map<String, dynamic>?;
     final planName = _stripPlanPrefix((plan?['name'] as String?) ?? 'Básico');
@@ -3654,21 +3660,27 @@ class _ProfileView extends ConsumerWidget {
             _AvatarSection(user: user),
             const SizedBox(height: 24),
 
-            // ── Plan card ──────────────────────────────────────────────
-            _ProfilePlanCard(
-              planName: planName,
-              studentCount: studentCount,
-              maxStudents: maxStudents,
-              onImprove: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ElegirPlanScreen()),
+            // ── Plan card (independent) / gym card (profe de sala) ─────
+            if (gym != null)
+              _GymTrainerCard(
+                  gymName: (gym['name'] ?? 'Gimnasio').toString(),
+                  studentCount: studentCount)
+            else
+              _ProfilePlanCard(
+                planName: planName,
+                studentCount: studentCount,
+                maxStudents: maxStudents,
+                onImprove: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ElegirPlanScreen()),
+                ),
               ),
-            ),
             const SizedBox(height: 16),
 
             // ── Menu card ──────────────────────────────────────────────
             _ProfileMenuCard(
               items: [
+                if (gym == null)
                 _ProfileMenuRow(
                   icon: Icons.card_membership_rounded,
                   title: 'Mi suscripción',
@@ -3902,6 +3914,52 @@ class _GlassCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Profe de sala: the gym manages the plan, so show the gym instead of the
+/// trainer subscription card.
+class _GymTrainerCard extends StatelessWidget {
+  final String gymName;
+  final int studentCount;
+
+  const _GymTrainerCard({required this.gymName, required this.studentCount});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: RedesignColors.surface,
+        borderRadius: BorderRadius.circular(RedesignRadius.card),
+        border: Border.all(
+            color: RedesignColors.secundario300.withValues(alpha: 0.18)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.storefront_outlined,
+            color: RedesignColors.actionPrimary, size: 26),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Profe de sala · $gymName',
+                  style: RedesignType.bodySm.copyWith(
+                      color: RedesignColors.primario50,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(
+                '$studentCount ${studentCount == 1 ? 'alumno' : 'alumnos'} · '
+                'el plan lo gestiona el gimnasio',
+                style: RedesignType.label
+                    .copyWith(color: RedesignColors.primario300),
+              ),
+            ],
+          ),
+        ),
+      ]),
     );
   }
 }

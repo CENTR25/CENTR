@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/theme_redesign.dart';
 import '../../services/billing_service.dart';
+import '../../services/gym_service.dart';
 import '../../services/trainer_service.dart';
 import 'elegir_plan_screen.dart';
 
@@ -69,6 +70,9 @@ Future<void> showStudentLimitDialog(BuildContext context, {int? cap}) {
 /// through as false: the server trigger is the real enforcement.
 Future<bool> blockIfAtStudentLimit(BuildContext context, WidgetRef ref) async {
   try {
+    // Profe de sala: the gym's shared cap applies (enforced by the database
+    // trigger across all the gym's profes), not this trainer's subscription.
+    if (await ref.read(myTrainerGymProvider.future) != null) return false;
     final students = await ref.read(myStudentsProvider.future);
     final sub = await ref.read(billingSubscriptionProvider.future);
     final cap = studentCapFor(sub, DateTime.now());

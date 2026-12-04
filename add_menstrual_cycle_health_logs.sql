@@ -1,5 +1,5 @@
 -- Contraceptive method + daily symptom/mood log for the student cycle feature
--- (Alan request 2026-12-04). NOT YET APPLIED to prod.
+-- (Alan request 2026-12-04). Applied to prod 2026-12-04.
 --
 -- Even more sensitive than period dates, so these live in their OWN tables with
 -- owner-only RLS and deliberately NO trainer policy: the existing opt-in

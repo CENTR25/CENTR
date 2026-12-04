@@ -1,4 +1,4 @@
--- Opt-in menstrual cycle tracking for students (NOT yet applied — review first).
+-- Opt-in menstrual cycle tracking for students (applied to prod 2026-12-03).
 --
 -- Sensitive health data: ONLY the owning user can read or write it. There is
 -- deliberately no trainer or admin policy, no view, no SECURITY DEFINER

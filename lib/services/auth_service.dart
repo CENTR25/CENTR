@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,6 +90,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _initialize();
   }
 
+  StreamSubscription<dynamic>? _authSub;
+
+  // The root ProviderScope is re-keyed by user id on login/logout (cross-user
+  // cache reset), which disposes this notifier while an auth event or a
+  // profile load may still be in flight. Stop listening on dispose and drop
+  // late writes instead of throwing "used after dispose".
+  @override
+  set state(AuthState value) {
+    if (mounted) super.state = value;
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
   /// True after a password-recovery link was verified and no new password has
   /// been set yet. The router pins such a session to the reset-password screen
   /// so the recovery link can't be used as a password-less login into the app.
@@ -100,7 +119,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // profile and the reload would briefly set AuthStatus.loading, which (with
     // GoRouter's refreshListenable) used to flash the loading screen on every
     // background session renewal and on iOS swipe-back navigation.
-    _client.auth.onAuthStateChange.listen((data) async {
+    _authSub = _client.auth.onAuthStateChange.listen((data) async {
+      if (!mounted) return;
       final session = data.session;
       if (data.event == AuthChangeEvent.passwordRecovery) {
         PasswordRecoveryFlag.set(true);

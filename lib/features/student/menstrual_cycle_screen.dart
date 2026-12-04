@@ -267,18 +267,56 @@ class _MenstrualCycleScreenState extends ConsumerState<MenstrualCycleScreen> {
                             'puedas ajustar la intensidad de tus entrenamientos.',
                             style: _body,
                           ),
+                          if (settings.enabled) ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text('Compartir con mi entrenador',
+                                      style: _title),
+                                ),
+                                Switch(
+                                  value: settings.shareWithTrainer,
+                                  onChanged: _busy
+                                      ? null
+                                      : (v) => _run(
+                                          () => _service
+                                              .setShareWithTrainer(v),
+                                          'No se pudo guardar el cambio'),
+                                  activeThumbColor:
+                                      RedesignColors.primario950,
+                                  activeTrackColor:
+                                      RedesignColors.actionPrimary,
+                                  inactiveThumbColor:
+                                      RedesignColors.primario300,
+                                  inactiveTrackColor:
+                                      RedesignColors.primario600,
+                                  trackOutlineColor:
+                                      const WidgetStatePropertyAll(
+                                          Colors.transparent),
+                                ),
+                              ],
+                            ),
+                          ],
                           const SizedBox(height: 10),
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.lock_outline_rounded,
+                              Icon(
+                                  settings.enabled && settings.shareWithTrainer
+                                      ? Icons.visibility_outlined
+                                      : Icons.lock_outline_rounded,
                                   color: RedesignColors.secundario300,
                                   size: 16),
-                              SizedBox(width: 6),
+                              const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'Solo vos podés ver estos datos. Tu '
-                                  'entrenador no tiene acceso.',
-                                  style: TextStyle(
+                                  settings.enabled && settings.shareWithTrainer
+                                      ? 'Tu entrenador puede ver tus fechas '
+                                          'y la estimación (no puede '
+                                          'editarlas).'
+                                      : 'Solo vos podés ver estos datos. Tu '
+                                          'entrenador no tiene acceso.',
+                                  style: const TextStyle(
                                     fontFamily: 'Metropolis',
                                     color: RedesignColors.secundario200,
                                     fontSize: 12,

@@ -18,6 +18,7 @@ import 'assignment_sheets.dart';
 import 'alimentacion_sheet.dart';
 import 'student_history_screen.dart';
 import 'intake_view_screen.dart';
+import 'student_cycle_card.dart';
 import 'check_in_comparison_screen.dart';
 import 'cardio_editor_screen.dart';
 import 'food_edit_sheet.dart' show confirmDestructive;
@@ -1607,6 +1608,9 @@ class _ProgresoTab extends StatelessWidget {
             onDeleteWeight: onDeleteWeight,
           ),
           const SizedBox(height: 20),
+
+          // ── Ciclo menstrual (only if she shares it) ──────────────
+          StudentCycleCard(studentUserId: student['user_id'] as String?),
 
           // ── Check-in section ─────────────────────────────────────
           _CheckInSection(

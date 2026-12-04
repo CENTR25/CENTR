@@ -1,7 +1,7 @@
 import '../core/utils/billing_format.dart';
 
-/// One logged period start (row of `menstrual_cycle_entries`). Owner-only data:
-/// never shown to trainers or admins.
+/// One logged period start (row of `menstrual_cycle_entries`). Owner-written;
+/// her trainer can read it only while she shares it (never admins).
 class MenstrualCycleEntry {
   final String id;
   final DateTime periodStart; // calendar date (local midnight)

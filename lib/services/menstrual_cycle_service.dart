@@ -8,9 +8,10 @@ import 'auth_service.dart';
 import 'student_service.dart';
 import 'supabase_service.dart';
 
-/// Student-only, opt-in menstrual cycle tracking. Sensitive health data:
-/// RLS restricts both tables to `user_id = auth.uid()` (see
-/// add_menstrual_cycle_tracking.sql). Nothing here is persisted on the device;
+/// Student-owned, opt-in menstrual cycle tracking. Sensitive health data:
+/// RLS restricts writes to `user_id = auth.uid()`; her own trainer can only
+/// READ, and only while she has turned on `share_with_trainer` (see
+/// add_menstrual_cycle_tracking.sql + add_menstrual_cycle_trainer_sharing.sql). Nothing here is persisted on the device;
 /// the providers below live in the user-keyed root ProviderScope (main.dart),
 /// so they are discarded on logout / user switch.
 ///
@@ -30,7 +31,8 @@ class MenstrualCycleService {
   Future<MenstrualCycleSettings> getSettings() async {
     final row = await _client
         .from('menstrual_cycle_settings')
-        .select('enabled, typical_cycle_length, prompt_answered_at')
+        .select(
+            'enabled, typical_cycle_length, prompt_answered_at, share_with_trainer')
         .eq('user_id', _uid)
         .maybeSingle();
     return row == null
@@ -73,6 +75,32 @@ class MenstrualCycleService {
         'prompt_answered_at': DateTime.now().toUtc().toIso8601String(),
       });
 
+  Future<void> setShareWithTrainer(bool share) =>
+      _upsertSettings({'share_with_trainer': share});
+
+  /// Trainer view of a student's cycle. Null unless she tracks AND shares:
+  /// RLS returns no settings row otherwise.
+  Future<({MenstrualCycleSettings settings, List<MenstrualCycleEntry> entries})?>
+      getSharedCycle(String studentUserId) async {
+    final row = await _client
+        .from('menstrual_cycle_settings')
+        .select('enabled, typical_cycle_length, share_with_trainer')
+        .eq('user_id', studentUserId)
+        .maybeSingle();
+    if (row == null) return null;
+    final rows = await _client
+        .from('menstrual_cycle_entries')
+        .select('id, period_start')
+        .eq('user_id', studentUserId)
+        .order('period_start', ascending: false);
+    return (
+      settings: MenstrualCycleSettings.fromJson(row),
+      entries: (rows as List)
+          .map((r) => MenstrualCycleEntry.fromJson(r as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
   Future<void> setTypicalCycleLength(int? days) =>
       _upsertSettings({'typical_cycle_length': days});
 
@@ -112,6 +140,15 @@ final menstrualCycleSettingsProvider =
 final menstrualCycleEntriesProvider =
     FutureProvider.autoDispose<List<MenstrualCycleEntry>>((ref) {
   return ref.read(menstrualCycleServiceProvider).getEntries();
+});
+
+/// Trainer: a student's shared cycle (keyed by the student's auth user id).
+final sharedMenstrualCycleProvider = FutureProvider.autoDispose.family<
+    ({MenstrualCycleSettings settings, List<MenstrualCycleEntry> entries})?,
+    String>((ref, studentUserId) {
+  return ref
+      .read(menstrualCycleServiceProvider)
+      .getSharedCycle(studentUserId);
 });
 
 /// Which cycle cards apply today; null when tracking is off. Entries are only

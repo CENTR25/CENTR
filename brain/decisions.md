@@ -401,3 +401,16 @@ Alan's "Noviembre observaciones" (14 items). Shipped all non-MP, non-design-bloc
 - Banner dismissals and the check-in snooze are session-local (in-memory Riverpod state in the user-keyed root scope). No cycle data in local storage.
 
 **Consequences:** Trainers get no visibility, by design; the service role (dashboard/SQL editor) still bypasses RLS. Students whose intake has no `sexo` (older intakes, custom schemas that removed the field) never see the prompt but can still opt in from Mi perfil. Dismissals reappear on a fresh app load. Prediction is a simple average, not medical advice; copy says so.
+
+## ADR-0XX: Menstrual cycle — opt-in sharing with the student's trainer
+
+**Status:** Accepted (2026-12-04). Supersedes the "trainers get no visibility" consequence of ADR "Menstrual cycle tracking (student-only, owner-only data)" for reads only. Migration `add_menstrual_cycle_trainer_sharing.sql` applied to prod.
+
+**Context:** Alan (client) asked to see, from the student's profile, what she logged. The data is sensitive health data, so visibility must stay under the student's control.
+
+**Decision:**
+- New column `menstrual_cycle_settings.share_with_trainer` (default false). Student turns it on with "Compartir con mi entrenador" on the cycle screen (shown only while tracking is on).
+- Two SELECT-only policies: her own trainer (`athletes.trainer_id = private.my_trainer_id()`) reads settings and entries while `enabled AND share_with_trainer`. No trainer insert/update/delete, no admin access.
+- Trainer sees a read-only "Ciclo menstrual" card in the student Progreso tab (last period, estimated next, average length, recent starts); nothing renders when not shared.
+
+**Consequences:** RLS-tested on prod in a rolled-back transaction: own trainer 0 rows with sharing off / 1+1 with sharing on / UPDATE affects 0 rows; another trainer 0 rows. Turning sharing or tracking off hides the data immediately. Changing trainer moves visibility to the new trainer (follows `athletes.trainer_id`).

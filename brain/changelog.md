@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-04 — Single GTM load, planning dates, cycle sharing
+
+- Landing at `/` counted every visit twice: the app index `document.write`s the landing (which has its own GTM) and the parser then continued into the app's GTM loader. The app loader now skips when `window.__prgsLanding` is set (`web/index.html`).
+- Assign-routine sheet: new "Fechas" option to pick the planning block's start and end dates directly. Routine editor explains that the duration is only a suggestion until the routine is assigned; Planificaciones empty state says where blocks are created.
+- Menstrual cycle: opt-in "Compartir con mi entrenador"; trainer read-only card in the student Progreso tab (`add_menstrual_cycle_trainer_sharing.sql`, applied). See ADR "opt-in sharing with the student's trainer".
+
 ## 2026-12-03 — Opt-in menstrual cycle tracking (student)
 
 Students can log period start dates from Mi perfil > "Seguimiento del ciclo" (off by default). A one-time home prompt is offered to students whose intake `sexo` is "Femenino". The app predicts the next start (average of the last up-to-6 cycles within 21-45 days, else her typical length, else 28) and shows in-app home cards: a pre-period banner (5 days before), a monthly "¿Ya te vino?" check-in once the date arrives, and a post-period banner (days 7-9 after a logged start), plus a short tip on Entrenar. New owner-only tables `menstrual_cycle_settings` / `menstrual_cycle_entries` (`add_menstrual_cycle_tracking.sql`, NOT applied yet). Rule in `lib/core/utils/menstrual_cycle.dart`. See ADR "Menstrual cycle tracking".

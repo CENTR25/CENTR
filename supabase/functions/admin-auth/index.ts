@@ -1,9 +1,13 @@
 // Privileged auth operations that the Flutter client cannot perform with the
-// anon key. Three actions:
+// anon key:
 //   create_trainer        (admin JWT required)  — creates confirmed auth user
 //   delete_user           (admin JWT required)  — deletes a non-admin auth user
+//   delete_student        (admin, or the student's own trainer)
 //   complete_first_login  (invitation token is the credential, pre-auth)
 //   send_invitation       (admin JWT required)  — emails the first-login link via Resend
+//   create_gym            (admin JWT required)  — gym account + gyms row + invite, all server-side
+//   create_gym_trainer    (gym JWT required)    — profe de sala of the caller's gym + invite
+//   resend_invitation     (admin, or the gym that owns the trainer) — fresh token + email
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const admin = createClient(
@@ -31,10 +35,22 @@ const esc = (v: string) =>
   v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+// "como entrenador" / "como profe de sala de X" / "como gimnasio".
+type InviteRole = { kind: "trainer" } | { kind: "gym_trainer"; gym: string } | {
+  kind: "gym";
+};
+const roleLine = (r: InviteRole) =>
+  r.kind === "gym"
+    ? "como gimnasio"
+    : r.kind === "gym_trainer"
+    ? `como profe de sala de ${r.gym}`
+    : "como entrenador";
+
 function invitationHtml(
   name: string,
   link: string,
   tempPassword?: string,
+  role: InviteRole = { kind: "trainer" },
 ): string {
   const pwd = tempPassword
     ? `<p style="margin:0 0 8px;color:#475569;font-size:14px">Tu contraseña temporal:</p>
@@ -48,7 +64,7 @@ function invitationHtml(
 <tr><td style="background:#0B1F3A;padding:24px 28px"><span style="color:#2DD4BF;font-size:24px;font-weight:700;letter-spacing:1px">PRGS</span></td></tr>
 <tr><td style="padding:28px">
 <h1 style="margin:0 0 12px;font-size:22px;color:#0B1F3A">¡Hola ${esc(name)}!</h1>
-<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.5">Te invitamos a PRGS como entrenador. Activá tu cuenta y elegí tu contraseña desde el siguiente botón.</p>
+<p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.5">Te invitamos a PRGS ${esc(roleLine(role))}. Activá tu cuenta y elegí tu contraseña desde el siguiente botón.</p>
 ${pwd}
 <p style="margin:0 0 24px"><a href="${
     esc(link)
@@ -96,6 +112,93 @@ async function sendViaResend(
     return { sent: false, reason: "provider_error" };
   }
 }
+
+function inviteText(name: string, link: string, role: InviteRole, tempPassword?: string) {
+  return `Hola ${name}, te invitamos a PRGS ${roleLine(role)}.\n` +
+    (tempPassword ? `Contraseña temporal: ${tempPassword}\n` : "") +
+    `Activá tu cuenta acá: ${link}\nEl enlace vence en 7 días.`;
+}
+
+const tempPasswordNew = () =>
+  crypto.randomUUID().replace(/-/g, "").slice(0, 12) + "A1!";
+
+// 32 hex chars from a CSPRNG: the token is the sole first-login credential.
+const newToken = () => {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+};
+
+async function issueInvite(
+  userId: string,
+  email: string,
+  name: string,
+  role: InviteRole,
+  tempPassword?: string,
+) {
+  const token = newToken();
+  const { error } = await admin.from("invitation_tokens").insert({
+    user_id: userId,
+    token,
+    expires_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+    is_used: false,
+  });
+  if (error) throw error;
+  const link = `${FIRST_LOGIN_BASE_URL}?token=${encodeURIComponent(token)}`;
+  const res = await sendViaResend(
+    email,
+    "Tu invitación a PRGS",
+    invitationHtml(name, link, tempPassword, role),
+    inviteText(name, link, role, tempPassword),
+  );
+  return { link, sent: res.sent };
+}
+
+// Create a confirmed auth user + profile, then run [rows] (role tables). Any
+// failure after the auth user exists deletes it again (no half accounts).
+async function provisionUser(
+  email: string,
+  name: string,
+  role: "gym" | "trainer",
+  rows: (userId: string) => Promise<void>,
+) {
+  const tempPassword = tempPasswordNew();
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password: tempPassword,
+    email_confirm: true,
+    user_metadata: { full_name: name, role },
+  });
+  if (error) throw error;
+  const userId = data.user.id;
+  try {
+    const { error: pErr } = await admin.from("profiles").insert({
+      id: userId,
+      email,
+      role,
+      is_active: true,
+    });
+    if (pErr) throw pErr;
+    await rows(userId);
+  } catch (e) {
+    await admin.auth.admin.deleteUser(userId);
+    throw e;
+  }
+  return { userId, tempPassword };
+}
+
+const cleanEmail = (v: unknown) => {
+  if (typeof v !== "string") throw new Error("email es requerido");
+  const e = v.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) || e.length > 254) {
+    throw new Error("Email inválido");
+  }
+  return e;
+};
+const cleanName = (v: unknown) => {
+  if (typeof v !== "string" || !v.trim()) throw new Error("name es requerido");
+  return v.trim().slice(0, 120);
+};
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -230,6 +333,107 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    // Gym account: auth user (role gym) + profile + gyms row + invite email.
+    if (action === "create_gym") {
+      await requireAdmin();
+      const email = cleanEmail(params.email);
+      const name = cleanName(params.name);
+      const max = params.max_students;
+      if (
+        max !== undefined && max !== null &&
+        (!Number.isInteger(max) || max < 0 || max > 100000)
+      ) throw new Error("Cupo inválido");
+      const phone = typeof params.phone === "string"
+        ? params.phone.trim().slice(0, 40) || null
+        : null;
+      let gymId = "";
+      const { userId, tempPassword } = await provisionUser(
+        email,
+        name,
+        "gym",
+        async (uid) => {
+          const { data, error } = await admin.from("gyms").insert({
+            user_id: uid,
+            name,
+            phone,
+            max_students: max ?? null,
+          }).select("id").single();
+          if (error) throw error;
+          gymId = data.id;
+        },
+      );
+      const invite = await issueInvite(userId, email, name, { kind: "gym" }, tempPassword);
+      return json({ user_id: userId, gym_id: gymId, temp_password: tempPassword, ...invite });
+    }
+
+    // Profe de sala: trainer linked to the CALLER's gym (never from params).
+    if (action === "create_gym_trainer") {
+      const caller = await getCaller();
+      if (caller.role !== "gym") throw new Error("No autorizado");
+      const { data: gym } = await admin.from("gyms").select("id, name")
+        .eq("user_id", caller.user.id).maybeSingle();
+      if (!gym) throw new Error("No autorizado");
+      const email = cleanEmail(params.email);
+      const name = cleanName(params.name);
+      const specialty = typeof params.specialty === "string"
+        ? params.specialty.trim().slice(0, 120) || null
+        : null;
+      let trainerId = "";
+      const { userId, tempPassword } = await provisionUser(
+        email,
+        name,
+        "trainer",
+        async (uid) => {
+          const { data, error } = await admin.from("trainers").insert({
+            user_id: uid,
+            name,
+            specialty,
+            gym_id: gym.id,
+          }).select("id").single();
+          if (error) throw error;
+          trainerId = data.id;
+        },
+      );
+      const invite = await issueInvite(userId, email, name, {
+        kind: "gym_trainer",
+        gym: gym.name,
+      }, tempPassword);
+      return json({ user_id: userId, trainer_id: trainerId, temp_password: tempPassword, ...invite });
+    }
+
+    // Fresh token + email for an account that hasn't activated yet. Admin for
+    // anyone non-admin; a gym only for its own profes.
+    if (action === "resend_invitation") {
+      const caller = await getCaller();
+      const { user_id } = params;
+      if (typeof user_id !== "string") throw new Error("user_id es requerido");
+      const { data: target } = await admin.from("profiles")
+        .select("role, first_login_at").eq("id", user_id).maybeSingle();
+      if (!target || target.role === "admin" || target.role === "student") {
+        throw new Error("Usuario no encontrado");
+      }
+      const { data: trainer } = await admin.from("trainers")
+        .select("name, gym_id, gyms(name, user_id)").eq("user_id", user_id).maybeSingle();
+      const { data: gymRow } = await admin.from("gyms")
+        .select("name").eq("user_id", user_id).maybeSingle();
+      const tGym = trainer?.gyms as { name: string; user_id: string } | null | undefined;
+      if (caller.role === "gym") {
+        if (!tGym || tGym.user_id !== caller.user.id) throw new Error("No autorizado");
+      } else if (caller.role !== "admin") {
+        throw new Error("No autorizado");
+      }
+      const { data: u } = await admin.auth.admin.getUserById(user_id);
+      const email = u?.user?.email;
+      if (!email) throw new Error("Usuario no encontrado");
+      const role: InviteRole = gymRow
+        ? { kind: "gym" }
+        : tGym
+        ? { kind: "gym_trainer", gym: tGym.name }
+        : { kind: "trainer" };
+      const name = (trainer?.name ?? gymRow?.name ?? "PRGS") as string;
+      return json(await issueInvite(user_id, email, name, role));
+    }
+
     // Email the first-login link. The recipient is NEVER taken from the request:
     // it is the auth user's own email, and the token must be a live invitation
     // for that user, so this cannot be used as a mail relay.
@@ -262,16 +466,18 @@ Deno.serve(async (req) => {
       if (uErr || !email) throw new Error("Usuario no encontrado");
       const { data: trainer } = await admin
         .from("trainers")
-        .select("name")
+        .select("name, gyms(name)")
         .eq("user_id", user_id)
         .maybeSingle();
       const name = (trainer?.name as string | undefined) ?? "entrenador";
+      const gymName = (trainer?.gyms as { name: string } | null | undefined)?.name;
+      const role: InviteRole = gymName
+        ? { kind: "gym_trainer", gym: gymName }
+        : { kind: "trainer" };
 
       const link = `${FIRST_LOGIN_BASE_URL}?token=${encodeURIComponent(token)}`;
-      const html = invitationHtml(name, link, temp_password as string | undefined);
-      const text = `Hola ${name}, te invitamos a PRGS como entrenador.\n` +
-        (temp_password ? `Contraseña temporal: ${temp_password}\n` : "") +
-        `Activá tu cuenta acá: ${link}\nEl enlace vence en 7 días.`;
+      const html = invitationHtml(name, link, temp_password as string | undefined, role);
+      const text = inviteText(name, link, role, temp_password as string | undefined);
       return json(
         await sendViaResend(email, "Tu invitación a PRGS", html, text),
       );

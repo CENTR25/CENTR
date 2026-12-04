@@ -108,4 +108,32 @@ void main() {
     expect(s.expected, 6);
     expect(s.status, PlanningStatus.pendingReview);
   });
+
+  group('current vs scheduled blocks', () {
+    final today = DateTime(2026, 12, 4);
+    final phase1 = {'id': 'a', 'is_active': true, 'start_date': '2026-11-02'};
+    final phase2 = {'id': 'b', 'is_active': true, 'start_date': '2026-12-07'};
+    final phase3 = {'id': 'c', 'is_active': true, 'start_date': '2027-01-04'};
+    final old = {'id': 'z', 'is_active': false, 'start_date': '2026-10-01'};
+    final blocks = [phase3, old, phase2, phase1];
+
+    test('current = newest active block that has started', () {
+      expect(currentBlock(blocks, today: today)?['id'], 'a');
+      expect(currentBlock(blocks, today: DateTime(2026, 12, 7))?['id'], 'b');
+    });
+
+    test('a block starting today is current, not scheduled', () {
+      expect(isScheduledBlock(phase2, today: DateTime(2026, 12, 7)), isFalse);
+      expect(isScheduledBlock(phase2, today: today), isTrue);
+    });
+
+    test('scheduled blocks are sorted soonest first', () {
+      expect(scheduledBlocks(blocks, today: today).map((b) => b['id']),
+          ['b', 'c']);
+    });
+
+    test('only scheduled blocks -> no current block', () {
+      expect(currentBlock([phase2], today: today), isNull);
+    });
+  });
 }

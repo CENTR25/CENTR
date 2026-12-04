@@ -11,7 +11,15 @@ import 'student_detail_screen.dart';
 class AssignRoutineSheet extends ConsumerStatefulWidget {
   final String studentId;
 
-  const AssignRoutineSheet({super.key, required this.studentId});
+  /// Prefilled start date. A future start schedules the routine as the next
+  /// phase: the current block keeps running until then.
+  final DateTime? initialStart;
+
+  const AssignRoutineSheet({
+    super.key,
+    required this.studentId,
+    this.initialStart,
+  });
 
   @override
   ConsumerState<AssignRoutineSheet> createState() => _AssignRoutineSheetState();
@@ -19,7 +27,9 @@ class AssignRoutineSheet extends ConsumerStatefulWidget {
 
 class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
   String? _selectedRoutineId;
-  DateTime _startDate = dateOnly(DateTime.now());
+  late DateTime _startDate = dateOnly(widget.initialStart ?? DateTime.now());
+
+  bool get _isScheduled => _startDate.isAfter(dateOnly(DateTime.now()));
   // Planning-block length in weeks (null = open-ended); prefilled from the
   // routine's default_duration_weeks when a routine is picked.
   int? _weeks;
@@ -119,6 +129,15 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
             style: RedesignType.label
                 .copyWith(color: RedesignColors.primario300),
           ),
+          if (_isScheduled) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Se activa el ${_fmt(_startDate)}. Hasta entonces el alumno '
+              'sigue con su rutina actual.',
+              style: RedesignType.label
+                  .copyWith(color: RedesignColors.secundario300),
+            ),
+          ],
         ],
       ),
     );
@@ -129,8 +148,12 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
     final routinesAsync = ref.watch(myRoutinesProvider);
 
     return _AssignSheetShell(
-      title: 'Asignar rutina',
-      subtitle: 'Elegí la rutina para este alumno',
+      title: widget.initialStart != null
+          ? 'Programar siguiente bloque'
+          : 'Asignar rutina',
+      subtitle: widget.initialStart != null
+          ? 'Elegí la rutina de la próxima fase'
+          : 'Elegí la rutina para este alumno',
       actionLabel: 'Guardar',
       isLoading: _isLoading,
       canSubmit: _selectedRoutineId != null,
@@ -200,8 +223,10 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Rutina asignada correctamente'),
+          SnackBar(
+            content: Text(_isScheduled
+                ? 'Bloque programado desde el ${_fmt(_startDate)}'
+                : 'Rutina asignada correctamente'),
             backgroundColor: RedesignColors.success,
           ),
         );

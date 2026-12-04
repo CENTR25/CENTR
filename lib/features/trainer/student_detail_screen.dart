@@ -981,10 +981,8 @@ class _SemanaTab extends StatelessWidget {
 
     // Active routine
     final routines = (student['athlete_routines'] as List?) ?? [];
-    final activeRoutine = routines.firstWhere(
-      (r) => r['is_active'] == true,
-      orElse: () => null,
-    );
+    // Current block only; future scheduled phases are not "active" yet.
+    final activeRoutine = currentBlock(routines.whereType<Map>());
     final cardioDesc =
         student['cardio_description'] as String? ?? '';
 
@@ -1278,10 +1276,8 @@ class _PlanTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final routines = (student['athlete_routines'] as List?) ?? [];
-    final activeRoutine = routines.firstWhere(
-      (r) => r['is_active'] == true,
-      orElse: () => null,
-    );
+    // Current block only; future scheduled phases are not "active" yet.
+    final activeRoutine = currentBlock(routines.whereType<Map>());
     final mealPlans = (student['athlete_meal_plans'] as List?) ?? [];
     final activeMealPlan = mealPlans.firstWhere(
       (m) => m['is_active'] == true,
@@ -1335,7 +1331,7 @@ class _PlanTab extends ConsumerWidget {
                       // Planning block (dated weeks + review) for this routine.
                       Builder(builder: (_) {
                         final block =
-                            Map<String, dynamic>.from(activeRoutine as Map);
+                            Map<String, dynamic>.from(activeRoutine);
                         final summary = summarizeBlock(block, const []);
                         final endRaw = block['end_date'] as String?;
                         final subtitle = switch (summary.status) {
@@ -1347,6 +1343,14 @@ class _PlanTab extends ConsumerWidget {
                                 '${shortDate(DateTime.parse(endRaw!))}',
                           _ => planningStatusLabel(summary.status),
                         };
+                        final next =
+                            scheduledBlocks(routines.whereType<Map>())
+                                .firstOrNull;
+                        final nextLabel = next == null
+                            ? ''
+                            : ' · Próximo: '
+                                '${next['routines']?['title'] ?? 'Rutina'} '
+                                'desde el ${shortDate(DateTime.parse(next['start_date'] as String))}';
                         return _PlanCardRow(
                           icon: Icons.event_note_rounded,
                           iconColor: summary.status ==
@@ -1354,7 +1358,7 @@ class _PlanTab extends ConsumerWidget {
                               ? RedesignColors.warning
                               : RedesignColors.secundario300,
                           title: 'Planificación',
-                          subtitle: subtitle,
+                          subtitle: '$subtitle$nextLabel',
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(

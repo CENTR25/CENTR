@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/utils/planning.dart' show currentBlock;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/theme_redesign.dart';
@@ -124,10 +125,7 @@ class _GymStudentDetailScreenState
                           .copyWith(color: RedesignColors.primario300)));
             }
             final routines = (s['athlete_routines'] as List?) ?? const [];
-            final active = routines
-                .whereType<Map>()
-                .where((r) => r['is_active'] == true)
-                .firstOrNull;
+            final active = currentBlock(routines.whereType<Map>());
             final sessions = (s['sessions'] as List?) ?? const [];
             final lastCheckIn = asDate(s['last_check_in']);
             final trainerName =

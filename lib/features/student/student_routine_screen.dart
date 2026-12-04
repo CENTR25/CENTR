@@ -7,6 +7,7 @@ import '../../services/student_service.dart';
 import 'exercise_detail_screen.dart';
 import 'student_meal_plan_screen.dart';
 import 'student_workout_history_screen.dart';
+import 'widgets/menstrual_cycle_cards.dart';
 import 'widgets/student_bottom_nav.dart';
 import 'workout_session_screen.dart';
 
@@ -309,6 +310,9 @@ class _StudentRoutineScreenState extends ConsumerState<StudentRoutineScreen> {
           color: RedesignColors.primario700,
           indent: 22,
           endIndent: 22,
+        ),
+        const MenstrualCycleTrainingTip(
+          padding: EdgeInsets.fromLTRB(22, 12, 22, 0),
         ),
         Expanded(
           child: routine == null

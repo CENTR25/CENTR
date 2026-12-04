@@ -1,0 +1,157 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/utils/menstrual_cycle.dart';
+import '../models/menstrual_cycle_entry.dart';
+import '../models/menstrual_cycle_settings.dart';
+import 'auth_service.dart';
+import 'student_service.dart';
+import 'supabase_service.dart';
+
+/// Student-only, opt-in menstrual cycle tracking. Sensitive health data:
+/// RLS restricts both tables to `user_id = auth.uid()` (see
+/// add_menstrual_cycle_tracking.sql). Nothing here is persisted on the device;
+/// the providers below live in the user-keyed root ProviderScope (main.dart),
+/// so they are discarded on logout / user switch.
+///
+/// Reads throw on failure (e.g. table missing) so the UI hides every cycle
+/// card instead of offering a prompt it cannot save.
+class MenstrualCycleService {
+  final SupabaseClient _client;
+
+  MenstrualCycleService(this._client);
+
+  String get _uid {
+    final id = _client.auth.currentUser?.id;
+    if (id == null) throw StateError('Not signed in');
+    return id;
+  }
+
+  Future<MenstrualCycleSettings> getSettings() async {
+    final row = await _client
+        .from('menstrual_cycle_settings')
+        .select('enabled, typical_cycle_length, prompt_answered_at')
+        .eq('user_id', _uid)
+        .maybeSingle();
+    return row == null
+        ? MenstrualCycleSettings.off
+        : MenstrualCycleSettings.fromJson(row);
+  }
+
+  Future<List<MenstrualCycleEntry>> getEntries() async {
+    final rows = await _client
+        .from('menstrual_cycle_entries')
+        .select('id, period_start')
+        .eq('user_id', _uid)
+        .order('period_start', ascending: false);
+    return (rows as List)
+        .map((r) => MenstrualCycleEntry.fromJson(r as Map<String, dynamic>))
+        .toList();
+  }
+
+  // Upsert only writes the columns in the payload, so each setter leaves the
+  // other settings untouched.
+  Future<void> _upsertSettings(Map<String, dynamic> values) async {
+    await _client.from('menstrual_cycle_settings').upsert({
+      'user_id': _uid,
+      ...values,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id');
+  }
+
+  /// Turning tracking on/off from the screen also counts as answering the
+  /// one-time prompt, so it never shows after she has decided.
+  Future<void> setEnabled(bool enabled) => _upsertSettings({
+        'enabled': enabled,
+        'prompt_answered_at': DateTime.now().toUtc().toIso8601String(),
+      });
+
+  /// One-time home prompt: "Sí" enables tracking, "Ahora no" only records the
+  /// answer. Either way it never re-asks.
+  Future<void> answerPrompt({required bool enable}) => _upsertSettings({
+        if (enable) 'enabled': true,
+        'prompt_answered_at': DateTime.now().toUtc().toIso8601String(),
+      });
+
+  Future<void> setTypicalCycleLength(int? days) =>
+      _upsertSettings({'typical_cycle_length': days});
+
+  Future<void> addEntry(DateTime periodStart) async {
+    await _client.from('menstrual_cycle_entries').insert({
+      'user_id': _uid,
+      'period_start': toDateColumn(periodStart),
+    });
+  }
+
+  Future<void> updateEntry(String id, DateTime periodStart) async {
+    await _client
+        .from('menstrual_cycle_entries')
+        .update({'period_start': toDateColumn(periodStart)})
+        .eq('id', id)
+        .eq('user_id', _uid);
+  }
+
+  Future<void> deleteEntry(String id) async {
+    await _client
+        .from('menstrual_cycle_entries')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', _uid);
+  }
+}
+
+final menstrualCycleServiceProvider = Provider<MenstrualCycleService>((ref) {
+  return MenstrualCycleService(ref.watch(supabaseClientProvider));
+});
+
+final menstrualCycleSettingsProvider =
+    FutureProvider.autoDispose<MenstrualCycleSettings>((ref) {
+  return ref.read(menstrualCycleServiceProvider).getSettings();
+});
+
+final menstrualCycleEntriesProvider =
+    FutureProvider.autoDispose<List<MenstrualCycleEntry>>((ref) {
+  return ref.read(menstrualCycleServiceProvider).getEntries();
+});
+
+/// Which cycle cards apply today; null when tracking is off. Entries are only
+/// fetched once she has opted in.
+final menstrualCycleHomeStateProvider =
+    FutureProvider.autoDispose<CycleHomeState?>((ref) async {
+  final settings = await ref.watch(menstrualCycleSettingsProvider.future);
+  if (!settings.enabled) return null;
+  final entries = await ref.watch(menstrualCycleEntriesProvider.future);
+  return cycleHomeState(
+    starts: entries.map((e) => e.periodStart).toList(),
+    typicalLength: settings.typicalCycleLength,
+    today: DateTime.now(),
+  );
+});
+
+/// True when the one-time "¿Querés registrar tu ciclo menstrual?" card should
+/// show: intake completed, intake `sexo` = Femenino (read-only from her own
+/// athlete_intake row), not answered yet, not already tracking.
+final menstrualCyclePromptProvider =
+    FutureProvider.autoDispose<bool>((ref) async {
+  final settings = await ref.watch(menstrualCycleSettingsProvider.future);
+  if (settings.enabled || settings.promptAnsweredAt != null) return false;
+  final user = ref.watch(currentUserProvider);
+  if (user == null || !user.hasCompletedIntake) return false;
+  final intake = await ref.read(studentServiceProvider).getMyIntake();
+  final responses = intake?['responses'];
+  return shouldOfferCyclePrompt(
+    intakeSexo: responses is Map ? responses['sexo'] : null,
+    intakeCompleted: true,
+    alreadyAnswered: false,
+    enabled: false,
+  );
+});
+
+/// Session-local banner dismissals (keys like `pre:2026-12-08`). In memory
+/// only; the user-keyed root scope drops it on logout / user switch.
+final menstrualCycleDismissedProvider =
+    StateProvider<Set<String>>((ref) => const {});
+
+/// Session-local "Todavía no" snooze for the monthly check-in card.
+final menstrualCycleCheckInSnoozeProvider =
+    StateProvider<DateTime?>((ref) => null);

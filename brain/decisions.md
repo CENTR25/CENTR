@@ -387,3 +387,17 @@ Alan's "Noviembre observaciones" (14 items). Shipped all non-MP, non-design-bloc
 - Reminder is only the student home Seguimiento card (no push/email).
 
 **Consequences:** Student and trainer now agree on who is due. Existing students keep a 30-day interval but are now anchored on their registration date instead of their last check-in, so some due dates shift once. The trainer pending list no longer flags 15/30-day students weekly. The rule runs client-side (no server-side "overdue" query); if a server job ever needs it, port the same rule to SQL.
+
+## ADR-0XX: Menstrual cycle tracking (student-only, owner-only data)
+
+**Status:** Proposed (2026-12-03). Migration `add_menstrual_cycle_tracking.sql` written, NOT applied; awaiting review.
+
+**Context:** Client wants students (mainly women) to log their period so the app warns them before the next one and suggests lowering training intensity. This is sensitive health data, and trainers can read most student tables (athletes, athlete_intake, check-ins).
+
+**Decision:**
+- Two new tables, `menstrual_cycle_settings` (enabled, typical_cycle_length, prompt_answered_at) and `menstrual_cycle_entries` (period_start `date`), keyed by `user_id` -> auth.users. RLS: one policy per command, `user_id = auth.uid()`, nothing else; no trainer/admin policy, view, definer function, trigger or notification. Even the opt-in flag lives off `athletes` so staff cannot infer it.
+- Opt-in only: profile toggle, plus a one-time home prompt for students whose intake `sexo` is "Femenino" (read-only from her own `athlete_intake`). The answer is stored server-side so it never re-asks on another device.
+- Prediction is a pure client rule (`lib/core/utils/menstrual_cycle.dart`): average of the last up-to-6 plausible cycles (21-45 days), else typical length, else 28. Cards: pre-period banner (0-5 days before), monthly check-in once the date arrives with nothing logged within ±7 days ("Todavía no" snoozes 2 days), post-period banner days 7-9 after a logged start, Entrenar tip during the pre window. In-app only (no push).
+- Banner dismissals and the check-in snooze are session-local (in-memory Riverpod state in the user-keyed root scope). No cycle data in local storage.
+
+**Consequences:** Trainers get no visibility, by design; the service role (dashboard/SQL editor) still bypasses RLS. Students whose intake has no `sexo` (older intakes, custom schemas that removed the field) never see the prompt but can still opt in from Mi perfil. Dismissals reappear on a fresh app load. Prediction is a simple average, not medical advice; copy says so.

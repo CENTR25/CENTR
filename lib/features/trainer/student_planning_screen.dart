@@ -5,6 +5,7 @@ import '../../core/theme/theme_redesign.dart';
 import '../../core/utils/planning.dart';
 import '../../services/trainer_service.dart';
 import '../../widgets/planning_duration_picker.dart';
+import 'assignment_sheets.dart';
 
 /// One student's planning blocks ("planificaciones"): the current block week
 /// by week (dated from its start, sessions done vs. expected), the trainer's
@@ -56,9 +57,11 @@ class StudentPlanningScreen extends ConsumerWidget {
               return const _Empty(
                   text: 'Este alumno todavía no tiene rutinas asignadas.');
             }
-            final current =
-                blocks.where((b) => b['is_active'] == true).firstOrNull;
-            final past = blocks.where((b) => b != current).toList();
+            final current = currentBlock(blocks);
+            final scheduled = scheduledBlocks(blocks);
+            final past = blocks
+                .where((b) => b != current && !scheduled.contains(b))
+                .toList();
             return RefreshIndicator(
               onRefresh: () async =>
                   ref.refresh(athletePlanningsProvider(athleteId).future),
@@ -73,6 +76,29 @@ class StudentPlanningScreen extends ConsumerWidget {
                     )
                   else
                     const _Empty(text: 'Sin rutina activa.'),
+                  if (scheduled.isNotEmpty) ...[
+                    const SizedBox(height: 28),
+                    Text('Próximos bloques',
+                        style: RedesignType.bodySm.copyWith(
+                            color: RedesignColors.primario50,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Cada bloque reemplaza al anterior en su fecha de '
+                      'inicio.',
+                      style: RedesignType.label
+                          .copyWith(color: RedesignColors.primario300),
+                    ),
+                    const SizedBox(height: 10),
+                    for (final b in scheduled) ...[
+                      PlanningBlockTile(
+                        block: b,
+                        summary: summarizeBlock(b, sessions),
+                        onCancel: () => _cancelScheduled(context, ref, b),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ],
                   if (past.isNotEmpty) ...[
                     const SizedBox(height: 28),
                     Text('Historial de planificaciones',
@@ -93,6 +119,45 @@ class StudentPlanningScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _cancelScheduled(
+      BuildContext context, WidgetRef ref, Map<String, dynamic> block) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Theme(
+        data: RedesignTheme.theme,
+        child: AlertDialog(
+          title: const Text('Cancelar bloque'),
+          content: Text(
+              '¿Quitar "${block['routines']?['title'] ?? 'Rutina'}" de los '
+              'próximos bloques?'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Volver')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Quitar',
+                    style: TextStyle(color: RedesignColors.danger))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref
+          .read(trainerServiceProvider)
+          .cancelScheduledBlock(block['id'] as String);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('No se pudo cancelar: $e'),
+            backgroundColor: RedesignColors.danger));
+      }
+    }
+    ref.invalidate(athletePlanningsProvider(athleteId));
+    ref.invalidate(trainerPlanningsProvider);
   }
 }
 
@@ -174,6 +239,25 @@ class _CurrentBlockState extends ConsumerState<_CurrentBlock> {
     }
   }
 
+  /// Next phase: a routine that starts the day after this block ends (or
+  /// tomorrow when it is open-ended / already over).
+  Future<void> _scheduleNext() async {
+    final tomorrow = dateOnly(DateTime.now()).add(const Duration(days: 1));
+    final endRaw = widget.block['end_date'] as String?;
+    var start = endRaw == null
+        ? tomorrow
+        : DateTime.parse(endRaw).add(const Duration(days: 1));
+    if (start.isBefore(tomorrow)) start = tomorrow;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AssignRoutineSheet(
+          studentId: widget.athleteId, initialStart: start),
+    );
+    if (mounted) _refresh();
+  }
+
   void _snack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -253,14 +337,21 @@ class _CurrentBlockState extends ConsumerState<_CurrentBlock> {
                   ? 'Guardar revisión'
                   : 'Marcar como revisada'),
             ),
-            const SizedBox(height: 6),
-            Text(
-              'Para el siguiente bloque, asigná la próxima rutina desde el '
-              'perfil del alumno.',
-              style: RedesignType.label
-                  .copyWith(color: RedesignColors.primario400),
-            ),
           ],
+          const Divider(height: 28, color: RedesignColors.primario600),
+          OutlinedButton.icon(
+            onPressed: _scheduleNext,
+            icon: const Icon(Icons.playlist_add_rounded, size: 18),
+            label: const Text('Programar siguiente bloque'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Ej.: semanas 1–4 con una rutina de 10–12 reps y desde la '
+            'semana 5 otra de 6–8. Se activa sola en su fecha.',
+            style:
+                RedesignType.label.copyWith(color: RedesignColors.primario400),
+          ),
         ],
       ),
     );
@@ -554,12 +645,16 @@ class PlanningBlockTile extends StatefulWidget {
   final String? studentName;
   final VoidCallback? onOpen;
 
+  /// Shown for scheduled blocks: removes the block before it starts.
+  final VoidCallback? onCancel;
+
   const PlanningBlockTile({
     super.key,
     required this.block,
     required this.summary,
     this.studentName,
     this.onOpen,
+    this.onCancel,
   });
 
   @override
@@ -617,6 +712,17 @@ class _PlanningBlockTileState extends State<PlanningBlockTile> {
               ),
             ),
           ),
+          if (widget.onCancel != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+              child: TextButton.icon(
+                onPressed: widget.onCancel,
+                icon: const Icon(Icons.close_rounded, size: 16),
+                label: const Text('Cancelar bloque'),
+                style: TextButton.styleFrom(
+                    foregroundColor: RedesignColors.primario300),
+              ),
+            ),
           if (_open && widget.onOpen == null && s.weeks.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),

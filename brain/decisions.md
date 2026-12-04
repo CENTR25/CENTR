@@ -430,3 +430,17 @@ Alan's "Noviembre observaciones" (14 items). Shipped all non-MP, non-design-bloc
 - Dashboard data comes from `gym_dashboard_metrics()` (Argentina local time): active students, sessions per day/hour/weekday, per-profe activity, inactive students (90-day window).
 
 **Consequences:** RLS tested in rolled-back transactions on prod (own gym vs other gym vs trainer; no writes; cross-gym RPC rejection; cap). A trainer moved into a gym exposes their students to that gym and switches to the gym cap; only admins can link/unlink. Students and trainers see no gym-specific UI beyond the profe's "Profe de sala · gym" card. The gym cannot see chats by design.
+
+## ADR-0XX: Scheduled planning blocks (phases by week)
+
+**Status:** Accepted (2026-12-04). Migration `add_scheduled_planning_blocks.sql` applied to prod (pg_cron `activate-scheduled-plannings`, 00:05 Argentina).
+
+**Context:** Alan asked to change the routine by week within a plan (e.g. weeks 1–4 at 10–12 reps, weeks 5–8 at 6–8 reps). A planning block was one `athlete_routines` row pointing at one routine, and assigning always deactivated the previous block, so phases had to be swapped by hand on the day.
+
+**Decision:**
+- Phases are chained blocks: the trainer assigns the next routine with a FUTURE start date ("Programar siguiente bloque" on the planning screen, or any future start in the assign sheet). No per-week overrides on `routine_exercises` (option C, deferred).
+- `is_active` now means "current OR scheduled". The current block is the newest active block whose start date has passed (`currentBlock()` in `lib/core/utils/planning.dart`); the student app already selected it that way, so the switch happens on the start date itself.
+- Assigning with a start of today or earlier deactivates only started blocks (scheduled ones survive). Assigning with a future start deactivates scheduled blocks starting on/after it and trims overlapping current blocks to end the day before.
+- Daily SECURITY DEFINER job `activate_scheduled_plannings()` deactivates older active blocks once a newer one has started, so history stays clean. Scheduled blocks can be cancelled (deleted) before they start.
+
+**Consequences:** Every reader of the "active routine" must use `currentBlock()` / `start_date <= today` (student detail, gym detail, trainer stats, in-person session picker); `routine_detail_screen` still counts scheduled students as assigned. When a phase was pre-scheduled, the old block is deactivated at 00:05 before the 08:00 "planificación finalizada" job runs, so no end-of-phase notification is sent for it (the next phase is already planned).

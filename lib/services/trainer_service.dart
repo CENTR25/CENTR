@@ -953,17 +953,43 @@ class TrainerService {
         .maybeSingle();
     if (athlete == null) throw Exception('Student not found');
 
-    // 1. Deactivate every previous active routine for this student. Those
-    // rows stay as the history of past planning blocks.
-    await _client
-        .from('athlete_routines')
-        .update({'is_active': false})
-        .eq('athlete_id', athleteId)
-        .eq('is_active', true);
-
-    // 2. Each assignment is a new block (never overwrite a past one).
     String day(DateTime d) =>
         '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final today = day(DateTime.now());
+    final startDay = day(start);
+
+    if (startDay.compareTo(today) <= 0) {
+      // 1a. Starts now: replaces the current block. Deactivate every active
+      // block that has started (kept as history); scheduled future blocks
+      // stay as they are.
+      await _client
+          .from('athlete_routines')
+          .update({'is_active': false})
+          .eq('athlete_id', athleteId)
+          .eq('is_active', true)
+          .lte('start_date', today);
+    } else {
+      // 1b. Future start: a SCHEDULED next phase. The current block keeps
+      // running until then (the student app switches on the start date; the
+      // daily activate-scheduled-plannings job then deactivates the old one).
+      // A scheduled block starting on/after this one is superseded.
+      await _client
+          .from('athlete_routines')
+          .update({'is_active': false})
+          .eq('athlete_id', athleteId)
+          .eq('is_active', true)
+          .gte('start_date', startDay);
+      // Blocks still running past the new start end the day before it.
+      final dayBefore = day(start.subtract(const Duration(days: 1)));
+      await _client
+          .from('athlete_routines')
+          .update({'end_date': dayBefore, 'end_notified_at': null})
+          .eq('athlete_id', athleteId)
+          .eq('is_active', true)
+          .gt('end_date', dayBefore);
+    }
+
+    // 2. Each assignment is a new block (never overwrite a past one).
     await _client.from('athlete_routines').insert({
       'athlete_id': athleteId,
       'routine_id': routineId,
@@ -975,6 +1001,12 @@ class TrainerService {
   }
 
   // ==================== PLANNING BLOCKS ====================
+
+  /// Local calendar day as YYYY-MM-DD (athlete_routines.start_date format).
+  static String _todayYmd() {
+    final d = DateTime.now();
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  }
 
   static const _planningSelect =
       'id, athlete_id, routine_id, start_date, end_date, is_active, '
@@ -1061,6 +1093,16 @@ class TrainerService {
       'end_date': end == null ? null : day(end),
       'end_notified_at': null,
     }).eq('id', athleteRoutineId);
+  }
+
+  /// Remove a scheduled (not yet started) block. Started blocks are history
+  /// and are never deleted here.
+  Future<void> cancelScheduledBlock(String athleteRoutineId) async {
+    await _client
+        .from('athlete_routines')
+        .delete()
+        .eq('id', athleteRoutineId)
+        .gt('start_date', _todayYmd());
   }
 
   /// Trainer's end-of-block review (empty note still marks it reviewed).
@@ -1739,7 +1781,9 @@ class TrainerService {
         .from('athlete_routines')
         .select('athlete_id, routines(days_per_week)')
         .inFilter('athlete_id', athleteIds)
-        .eq('is_active', true);
+        .eq('is_active', true)
+        .lte('start_date', _todayYmd())
+        .order('start_date', ascending: true);
     final daysPerWeek = <String, int>{};
     for (final r in List<Map<String, dynamic>>.from(routineRows)) {
       final aid = r['athlete_id'] as String?;
@@ -1975,6 +2019,7 @@ class TrainerService {
         .select('routine_id, routines(title)')
         .eq('athlete_id', athleteId)
         .eq('is_active', true)
+        .lte('start_date', _todayYmd())
         .order('start_date', ascending: false)
         .limit(1)
         .maybeSingle();

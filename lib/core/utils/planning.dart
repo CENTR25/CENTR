@@ -200,3 +200,41 @@ const _monthsShort = [
   'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
 ];
 String shortDate(DateTime d) => '${d.day} ${_monthsShort[d.month - 1]}';
+
+// ── Current vs. scheduled blocks ────────────────────────────────────────────
+// is_active means "current OR scheduled": a trainer chains phases by assigning
+// the next routine with a future start date. The CURRENT block is the newest
+// active one that has started; active blocks starting later are scheduled.
+// (A daily job, add_scheduled_planning_blocks.sql, deactivates the old block
+// once the next one starts.)
+
+String _ymd(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// True for an active block whose start date is after [today].
+bool isScheduledBlock(Map block, {DateTime? today}) =>
+    block['is_active'] == true &&
+    (block['start_date'] as String? ?? '')
+            .compareTo(_ymd(today ?? DateTime.now())) >
+        0;
+
+/// The block in effect on [today]: newest active block that has started.
+T? currentBlock<T extends Map>(Iterable<T> blocks, {DateTime? today}) {
+  final day = _ymd(today ?? DateTime.now());
+  T? best;
+  for (final b in blocks) {
+    if (b['is_active'] != true) continue;
+    final s = b['start_date'] as String? ?? '';
+    if (s.compareTo(day) > 0) continue;
+    if (best == null || s.compareTo(best['start_date'] as String? ?? '') > 0) {
+      best = b;
+    }
+  }
+  return best;
+}
+
+/// Active blocks starting after [today], soonest first.
+List<T> scheduledBlocks<T extends Map>(Iterable<T> blocks, {DateTime? today}) =>
+    blocks.where((b) => isScheduledBlock(b, today: today)).toList()
+      ..sort((a, b) =>
+          (a['start_date'] as String).compareTo(b['start_date'] as String));

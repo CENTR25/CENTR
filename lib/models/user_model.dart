@@ -2,7 +2,8 @@
 enum UserRole {
   admin,
   trainer,
-  student;
+  student,
+  gym;
 
   String get displayName {
     switch (this) {
@@ -12,6 +13,8 @@ enum UserRole {
         return 'Entrenador';
       case UserRole.student:
         return 'Alumno';
+      case UserRole.gym:
+        return 'Gimnasio';
     }
   }
 
@@ -30,6 +33,9 @@ enum UserRole {
       case 'alumno':
       case 'atleta':
         return UserRole.student;
+      case 'gym':
+      case 'gimnasio':
+        return UserRole.gym;
       default:
         return UserRole.student;
     }

@@ -13,6 +13,7 @@ import 'package:north_star/features/trainer/trainer_dashboard_screen.dart';
 import 'package:north_star/features/trainer/billing_return_screen.dart';
 import 'package:north_star/features/student/student_dashboard_screen.dart';
 import 'package:north_star/features/student/student_intake_screen.dart';
+import 'package:north_star/features/gym/gym_dashboard_screen.dart';
 import 'package:north_star/features/shared/widgets/loading_screen.dart';
 
 /// Route names
@@ -39,6 +40,9 @@ class AppRoutes {
   // Mercado Pago checkout return (back_url of mp-subscribe). Trainer-only,
   // lives outside /trainer because the URL is fixed server-side.
   static const String billingReturn = '/billing/return';
+
+  // Gym routes
+  static const String gymDashboard = '/gym';
 
   // Student routes
   static const String studentDashboard = '/student';
@@ -227,6 +231,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const BillingReturnScreen(),
       ),
 
+      // Gym routes
+      GoRoute(
+        path: AppRoutes.gymDashboard,
+        builder: (context, state) => const GymDashboardScreen(),
+      ),
+
       // Student routes
       GoRoute(
         path: AppRoutes.studentDashboard,
@@ -299,6 +309,8 @@ String? _roleRoutePrefix(UserRole? role) {
       return '/trainer';
     case UserRole.student:
       return '/student';
+    case UserRole.gym:
+      return '/gym';
     default:
       return null;
   }
@@ -313,6 +325,8 @@ String _getDashboardRoute(UserRole? role) {
       return AppRoutes.trainerDashboard;
     case UserRole.student:
       return AppRoutes.studentDashboard;
+    case UserRole.gym:
+      return AppRoutes.gymDashboard;
     default:
       return AppRoutes.login;
   }

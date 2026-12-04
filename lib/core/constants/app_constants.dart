@@ -10,6 +10,7 @@ class AppConstants {
   static const String roleAdmin = 'admin';
   static const String roleTrainer = 'trainer';
   static const String roleStudent = 'student';
+  static const String roleGym = 'gym';
 
   // Base URL for student invite links.
   // Points to the Cloudflare-deployed web app's /register route.

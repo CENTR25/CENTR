@@ -97,9 +97,10 @@ class TrainerPlanningsScreen extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 48),
                       child: Text(
-                        'Todavía no hay planificaciones.\nAl asignar una rutina '
-                        'elegí una duración (semanal, mensual, trimestral…) '
-                        'para seguirla semana a semana.',
+                        'Todavía no hay planificaciones.\nSe crean al asignar '
+                        'una rutina a un alumno: en su perfil tocá '
+                        'Entrenamiento → elegí la rutina y una duración '
+                        '(semanal, mensual…) o fechas de inicio y fin.',
                         textAlign: TextAlign.center,
                         style: RedesignType.bodySm
                             .copyWith(color: RedesignColors.primario300),

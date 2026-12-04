@@ -23,10 +23,33 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
   // Planning-block length in weeks (null = open-ended); prefilled from the
   // routine's default_duration_weeks when a routine is picked.
   int? _weeks;
+  // Explicit end date from the "Fechas" option; overrides [_weeks].
+  DateTime? _customEnd;
   bool _isLoading = false;
 
-  DateTime? get _endDate =>
-      _weeks == null ? null : planningEnd(_startDate, _weeks!);
+  DateTime? get _endDate => _customEnd ??
+      (_weeks == null ? null : planningEnd(_startDate, _weeks!));
+
+  /// "Fechas": pick the block's start and end dates directly.
+  Future<void> _pickRange() async {
+    final now = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: now.subtract(const Duration(days: 90)),
+      lastDate: now.add(const Duration(days: 730)),
+      initialDateRange: DateTimeRange(
+        start: _startDate,
+        end: _endDate ?? planningEnd(_startDate, 4),
+      ),
+      helpText: 'Inicio y fin de la planificación',
+      saveText: 'Listo',
+    );
+    if (range == null) return;
+    setState(() {
+      _startDate = dateOnly(range.start);
+      _customEnd = dateOnly(range.end);
+    });
+  }
 
   String _fmt(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
@@ -38,7 +61,14 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
       firstDate: DateTime.now().subtract(const Duration(days: 90)),
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
-    if (picked != null) setState(() => _startDate = dateOnly(picked));
+    if (picked == null) return;
+    setState(() {
+      _startDate = dateOnly(picked);
+      // Keep an explicit end valid if the new start passes it.
+      if (_customEnd != null && _customEnd!.isBefore(_startDate)) {
+        _customEnd = null;
+      }
+    });
   }
 
   Widget _planningSection() {
@@ -73,13 +103,19 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
             // Re-key on routine change so the custom field resets.
             key: ValueKey(_selectedRoutineId),
             value: _weeks,
-            onChanged: (w) => setState(() => _weeks = w),
+            onChanged: (w) => setState(() {
+              _weeks = w;
+              _customEnd = null;
+            }),
+            onPickDates: _pickRange,
+            datesSelected: _customEnd != null,
           ),
           const SizedBox(height: 8),
           Text(
             end == null
                 ? 'Sin fecha de fin: la rutina queda asignada indefinidamente.'
-                : '${weeksLabel(_weeks!)} · del ${_fmt(_startDate)} al ${_fmt(end)}',
+                : '${weeksLabel(planningWeeks(_startDate, end))} · '
+                    'del ${_fmt(_startDate)} al ${_fmt(end)}',
             style: RedesignType.label
                 .copyWith(color: RedesignColors.primario300),
           ),
@@ -114,6 +150,7 @@ class _AssignRoutineSheetState extends ConsumerState<AssignRoutineSheet> {
               final r = routines.firstWhere((r) => r['id'] == val,
                   orElse: () => const {});
               _weeks = (r['default_duration_weeks'] as num?)?.toInt();
+              _customEnd = null;
             }),
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),

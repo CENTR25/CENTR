@@ -6,14 +6,20 @@ import '../core/utils/planning.dart';
 
 /// Planning-block length: Sin fin / Semanal / Mensual / Bimestral /
 /// Trimestral / Otra (N semanas). [value] null = open-ended routine.
+/// With [onPickDates] it also offers "Fechas" (explicit start + end dates);
+/// [datesSelected] marks that pill as the active choice.
 class PlanningDurationPicker extends StatefulWidget {
   final int? value;
   final ValueChanged<int?> onChanged;
+  final VoidCallback? onPickDates;
+  final bool datesSelected;
 
   const PlanningDurationPicker({
     super.key,
     required this.value,
     required this.onChanged,
+    this.onPickDates,
+    this.datesSelected = false,
   });
 
   @override
@@ -71,17 +77,23 @@ class _PlanningDurationPickerState extends State<PlanningDurationPicker> {
           runSpacing: 8,
           children: [
             for (final (label, weeks) in planningPresets)
-              _pill(label, !_custom && widget.value == weeks, () {
+              _pill(label,
+                  !widget.datesSelected && !_custom && widget.value == weeks,
+                  () {
                 setState(() => _custom = false);
                 widget.onChanged(weeks);
               }),
-            _pill('Otra', _custom, () {
+            _pill('Otra', !widget.datesSelected && _custom, () {
               setState(() => _custom = true);
               widget.onChanged(int.tryParse(_ctrl.text));
             }),
+            if (widget.onPickDates != null)
+              // No state change here: a cancelled date picker keeps the
+              // previous choice.
+              _pill('Fechas', widget.datesSelected, widget.onPickDates!),
           ],
         ),
-        if (_custom) ...[
+        if (_custom && !widget.datesSelected) ...[
           const SizedBox(height: 10),
           SizedBox(
             width: 160,

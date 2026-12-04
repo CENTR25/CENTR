@@ -1308,6 +1308,12 @@ class _EditRoutineSheetState extends ConsumerState<_EditRoutineSheet> {
           value: _durationWeeks,
           onChanged: (w) => setState(() => _durationWeeks = w),
         ),
+        const SizedBox(height: 6),
+        Text(
+          'Es la duración sugerida. La planificación se crea al asignar '
+          'la rutina a un alumno (ahí podés elegir fechas de inicio y fin).',
+          style: RedesignType.label.copyWith(color: RedesignColors.primario300),
+        ),
         const SizedBox(height: 20),
 
         // Nivel

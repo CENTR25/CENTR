@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_redesign.dart';
 import '../../services/auth_service.dart';
 import '../../services/student_service.dart';
+import 'menstrual_cycle_screen.dart';
 import 'profile_constants.dart';
 import 'student_profile_edit_screen.dart';
 
@@ -194,6 +195,38 @@ class StudentProfileScreen extends ConsumerWidget {
                                   value: phone.isNotEmpty ? phone : 'Sin cargar',
                                 ),
                               ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Opt-in cycle tracking (private to the student).
+                          Material(
+                            color: RedesignColors.primario700,
+                            borderRadius: BorderRadius.circular(18),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const MenstrualCycleScreen(),
+                                ),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Expanded(
+                                    child: _InfoRow(
+                                      icon: Icons.water_drop_outlined,
+                                      label: 'Seguimiento del ciclo',
+                                      value: '',
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: EdgeInsets.only(right: 14),
+                                    child: Icon(Icons.chevron_right_rounded,
+                                        color: RedesignColors.primario400),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 28),

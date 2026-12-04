@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-03 — Opt-in menstrual cycle tracking (student)
+
+Students can log period start dates from Mi perfil > "Seguimiento del ciclo" (off by default). A one-time home prompt is offered to students whose intake `sexo` is "Femenino". The app predicts the next start (average of the last up-to-6 cycles within 21-45 days, else her typical length, else 28) and shows in-app home cards: a pre-period banner (5 days before), a monthly "¿Ya te vino?" check-in once the date arrives, and a post-period banner (days 7-9 after a logged start), plus a short tip on Entrenar. New owner-only tables `menstrual_cycle_settings` / `menstrual_cycle_entries` (`add_menstrual_cycle_tracking.sql`, NOT applied yet). Rule in `lib/core/utils/menstrual_cycle.dart`. See ADR "Menstrual cycle tracking".
+
 ## 2026-12-01 — Per-student check-in schedule
 
 Trainer sets each student's next check-in date and frequency (7 / 15 / 30 days or custom 1-90) from a new "Check-in" card under "Próximo Vencimiento" in the student Plan tab. New columns `athletes.checkin_interval_days` / `checkin_anchor_date` (`add_checkin_schedule.sql`, applied to prod; student writes blocked by the guard trigger). One shared rule (`lib/core/utils/check_in_schedule.dart`) now drives the student Seguimiento card and the trainer pending check-ins list (replaces hardcoded 30 / 7 days). See ADR "Per-student check-in schedule".

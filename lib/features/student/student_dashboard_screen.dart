@@ -22,6 +22,7 @@ import 'student_benefits_screen.dart';
 import 'student_profile_screen.dart';
 import 'required_reading_screen.dart';
 import 'student_training_nav.dart';
+import 'widgets/menstrual_cycle_cards.dart';
 import 'widgets/student_bottom_nav.dart';
 
 class StudentDashboardScreen extends ConsumerWidget {
@@ -111,6 +112,11 @@ class _HomeContent extends ConsumerWidget {
                         );
                       },
                     ),
+                  ),
+
+                  // Opt-in cycle cards (one-time prompt, check-in, pre/post banners).
+                  const MenstrualCycleHomeCards(
+                    padding: EdgeInsets.fromLTRB(_hPad, 16, _hPad, 0),
                   ),
 
                   // Entrenamiento en curso card (only while a workout is

@@ -7,6 +7,7 @@ import '../../core/utils/menstrual_cycle.dart';
 import '../../models/menstrual_cycle_entry.dart';
 import '../../services/menstrual_cycle_service.dart';
 import 'widgets/menstrual_cycle_cards.dart';
+import 'widgets/menstrual_cycle_health_section.dart';
 
 const _months = [
   '', 'ene', 'feb', 'mar', 'abr', 'may', 'jun',
@@ -467,6 +468,9 @@ class _EnabledContent extends ConsumerWidget {
                 fontWeight: FontWeight.w700),
           ),
         ),
+        const SizedBox(height: 24),
+
+        const MenstrualCycleHealthSection(),
         const SizedBox(height: 24),
 
         const Text('Historial', style: _title),

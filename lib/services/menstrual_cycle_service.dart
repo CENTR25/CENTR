@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/utils/menstrual_cycle.dart';
 import '../models/menstrual_cycle_entry.dart';
+import '../models/menstrual_cycle_log.dart';
 import '../models/menstrual_cycle_settings.dart';
 import 'auth_service.dart';
 import 'student_service.dart';
@@ -119,6 +120,62 @@ class MenstrualCycleService {
         .eq('user_id', _uid);
   }
 
+  // ── Contraceptive method + daily mood/symptoms (owner-only tables, never
+  // shared with trainers: add_menstrual_cycle_health_logs.sql) ──────────────
+
+  Future<String?> getContraceptiveMethod() async {
+    final row = await _client
+        .from('menstrual_cycle_health')
+        .select('contraceptive_method')
+        .eq('user_id', _uid)
+        .maybeSingle();
+    return row?['contraceptive_method'] as String?;
+  }
+
+  Future<void> setContraceptiveMethod(String? method) async {
+    await _client.from('menstrual_cycle_health').upsert({
+      'user_id': _uid,
+      'contraceptive_method': method,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id');
+  }
+
+  /// Most recent logs first.
+  Future<List<MenstrualCycleLog>> getRecentLogs({int limit = 14}) async {
+    final rows = await _client
+        .from('menstrual_cycle_daily_logs')
+        .select('log_date, mood, symptoms')
+        .eq('user_id', _uid)
+        .order('log_date', ascending: false)
+        .limit(limit);
+    return (rows as List)
+        .map((r) => MenstrualCycleLog.fromJson(r as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// One row per day; saving again replaces that day's mood/symptoms.
+  Future<void> saveLog(
+    DateTime date, {
+    String? mood,
+    required List<String> symptoms,
+  }) async {
+    await _client.from('menstrual_cycle_daily_logs').upsert({
+      'user_id': _uid,
+      'log_date': toDateColumn(date),
+      'mood': mood,
+      'symptoms': symptoms,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id,log_date');
+  }
+
+  Future<void> deleteLog(DateTime date) async {
+    await _client
+        .from('menstrual_cycle_daily_logs')
+        .delete()
+        .eq('user_id', _uid)
+        .eq('log_date', toDateColumn(date));
+  }
+
   Future<void> deleteEntry(String id) async {
     await _client
         .from('menstrual_cycle_entries')
@@ -140,6 +197,16 @@ final menstrualCycleSettingsProvider =
 final menstrualCycleEntriesProvider =
     FutureProvider.autoDispose<List<MenstrualCycleEntry>>((ref) {
   return ref.read(menstrualCycleServiceProvider).getEntries();
+});
+
+final menstrualContraceptiveProvider =
+    FutureProvider.autoDispose<String?>((ref) {
+  return ref.read(menstrualCycleServiceProvider).getContraceptiveMethod();
+});
+
+final menstrualCycleLogsProvider =
+    FutureProvider.autoDispose<List<MenstrualCycleLog>>((ref) {
+  return ref.read(menstrualCycleServiceProvider).getRecentLogs();
 });
 
 /// Trainer: a student's shared cycle (keyed by the student's auth user id).

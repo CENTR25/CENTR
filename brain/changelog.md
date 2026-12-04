@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04 — Gym role (Gimnasio) + profes de sala + gym dashboard
+
+New `gym` profile: gyms invite profes de sala (trainers linked by `trainers.gym_id`), see all their students read-only, reassign students between profes and get an activity dashboard (activos hoy/7 días, entrenamientos por día, horarios y días pico, actividad por profe, alumnos sin entrenar). Admin → Gimnasios creates gyms and sets the student cap; profes de sala skip trainer billing UI and share the gym's cap. Schema `add_gym_role.sql` (applied), admin-auth `create_gym` / `create_gym_trainer` / `resend_invitation`. Also: AuthNotifier no longer throws after dispose on login; AdminCard ink fix. See ADR "Gym role".
+
 ## 2026-12-04 — Single GTM load, planning dates, cycle sharing
 
 - Landing at `/` counted every visit twice: the app index `document.write`s the landing (which has its own GTM) and the parser then continued into the app's GTM loader. The app loader now skips when `window.__prgsLanding` is set (`web/index.html`).

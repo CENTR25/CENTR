@@ -414,3 +414,19 @@ Alan's "Noviembre observaciones" (14 items). Shipped all non-MP, non-design-bloc
 - Trainer sees a read-only "Ciclo menstrual" card in the student Progreso tab (last period, estimated next, average length, recent starts); nothing renders when not shared.
 
 **Consequences:** RLS-tested on prod in a rolled-back transaction: own trainer 0 rows with sharing off / 1+1 with sharing on / UPDATE affects 0 rows; another trainer 0 rows. Turning sharing or tracking off hides the data immediately. Changing trainer moves visibility to the new trainer (follows `athletes.trainer_id`).
+
+## ADR-0XX: Gym role ("Gimnasio") and profes de sala
+
+**Status:** Accepted (2026-12-04). Schema `add_gym_role.sql` applied to prod; admin-auth redeployed; app on branch `feat/gym-role`.
+
+**Context:** The client wants gyms as a third staff profile: a gym invites its floor trainers ("profes de sala") who manage the gym's students, oversees routines/exercises and gets an activity dashboard. Until now every staff path was student → `athletes.trainer_id` → trainer; no org concept existed.
+
+**Decision:**
+- New role `gym` (`profiles_role_check`), table `gyms` (owner `user_id`, name, phone, `max_students`), link `trainers.gym_id`. A trainer belongs to at most one gym; "trainer_gym" is derived (`gym_id is not null`), no extra tag column.
+- Gym access is READ-ONLY via separate permissive `*_gym_read` SELECT policies (athletes, routines + exercises/day titles, athlete_routines, planning_reviews, private exercises + trainer media, workout_sessions, check_ins, streaks, daily_steps, body_progress, athlete_intake) using `private.my_gym_id / gym_trains_athlete / gym_has_trainer`. Existing policies untouched. No access to messages, meal plans or billing.
+- Gym writes only through SECURITY DEFINER RPCs `gym_reassign_student` and `gym_remove_trainer` (0 students; deactivates the profile), plus its own name/phone. Guard triggers: trainers cannot change their `gym_id`; gyms cannot change their cap/owner.
+- Billing: profes de sala share the gym cap (`gyms.max_students`, null = unlimited, set by admin), enforced gym-wide in `private.enforce_max_students`; trainer subscriptions don't apply to them. Mercado Pago gym plans are future work.
+- Provisioning is server-side in admin-auth (`create_gym` admin, `create_gym_trainer` gym caller with the gym taken from the JWT, `resend_invitation`); failed provisioning deletes the auth user.
+- Dashboard data comes from `gym_dashboard_metrics()` (Argentina local time): active students, sessions per day/hour/weekday, per-profe activity, inactive students (90-day window).
+
+**Consequences:** RLS tested in rolled-back transactions on prod (own gym vs other gym vs trainer; no writes; cross-gym RPC rejection; cap). A trainer moved into a gym exposes their students to that gym and switches to the gym cap; only admins can link/unlink. Students and trainers see no gym-specific UI beyond the profe's "Profe de sala · gym" card. The gym cannot see chats by design.

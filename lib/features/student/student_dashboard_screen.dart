@@ -209,8 +209,10 @@ class _HomeContent extends ConsumerWidget {
 
                   // Recetario oficial card — shown only when the admin has
                   // enabled it globally (recipes_enabled). Hidden otherwise.
-                  if (ref.watch(recipesEnabledProvider).valueOrNull ??
-                      false) ...[
+                  if ((ref.watch(recipesEnabledProvider).valueOrNull ??
+                          false) &&
+                      !(ref.watch(studentInGymProvider).valueOrNull ??
+                          true)) ...[
                     const SizedBox(height: 32),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: _hPad),

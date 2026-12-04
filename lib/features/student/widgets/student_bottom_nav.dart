@@ -1,7 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/theme_redesign.dart';
+import '../../../services/student_service.dart' show studentInGymProvider;
 
 /// Active tab enum for the new PRGS student bottom nav.
 enum StudentNavTab { inicio, entrenar, nutricion }
@@ -10,7 +12,7 @@ enum StudentNavTab { inicio, entrenar, nutricion }
 /// glass bar filled with translucent teal (#01B69A @25% = navbarBackground),
 /// with a raised glowing "Entrenar" FAB in the centre. H 92 + device safe area.
 /// Use as `Scaffold.bottomNavigationBar` with `extendBody: true`.
-class StudentBottomNav extends StatelessWidget {
+class StudentBottomNav extends ConsumerWidget {
   final StudentNavTab active;
   final VoidCallback? onInicioTap;
   final VoidCallback? onEntrenarTap;
@@ -36,8 +38,11 @@ class StudentBottomNav extends StatelessWidget {
   static const double _topRadius = 32;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final safe = MediaQuery.of(context).padding.bottom;
+    // Gym students have no nutrition; the slot stays so the FAB stays centred.
+    final showNutricion =
+        !(ref.watch(studentInGymProvider).valueOrNull ?? false);
 
     return SizedBox(
       height: _barHeight + _fabRaise + safe,
@@ -101,12 +106,14 @@ class StudentBottomNav extends StatelessWidget {
                           ),
                         ),
                         Expanded(
-                          child: _NavItem(
-                            icon: Icons.restaurant_rounded,
-                            label: 'Nutrición',
-                            isActive: active == StudentNavTab.nutricion,
-                            onTap: onNutricionTap,
-                          ),
+                          child: showNutricion
+                              ? _NavItem(
+                                  icon: Icons.restaurant_rounded,
+                                  label: 'Nutrición',
+                                  isActive: active == StudentNavTab.nutricion,
+                                  onTap: onNutricionTap,
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ],
                     ),

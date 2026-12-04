@@ -1267,6 +1267,21 @@ final activeMealPlanProvider = FutureProvider<Map<String, dynamic>?>((
   return service.getMyActiveMealPlan();
 });
 
+/// True when the signed-in student's trainer is a profe de sala (belongs to a
+/// gym). Gym students get a training-only app: no Nutrición tab or Recetario.
+final studentInGymProvider = FutureProvider<bool>((ref) async {
+  final client = ref.watch(supabaseClientProvider);
+  final uid = client.auth.currentUser?.id;
+  if (uid == null) return false;
+  final athlete = await client
+      .from('athletes')
+      .select('trainers(gym_id)')
+      .eq('user_id', uid)
+      .maybeSingle();
+  final trainer = athlete?['trainers'];
+  return trainer is Map && trainer['gym_id'] != null;
+});
+
 /// Provider for the "Lectura Obligatoria" text set by the student's trainer,
 /// along with whether the student has already acknowledged it.
 final trainerRequiredReadingProvider =

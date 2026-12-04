@@ -109,100 +109,39 @@ class AdminHomeView extends ConsumerWidget {
                   const SizedBox(height: 28),
                   const AdminSectionLabel('Configuración'),
                   const SizedBox(height: 12),
-                  AdminCard(
-                    child: InkWell(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const AdminIntakeEditorScreen(),
-                        ),
-                      ),
-                      borderRadius: BorderRadius.circular(16),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 16),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: RedesignColors.actionPrimary
-                                    .withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Icon(
-                                Icons.assignment_outlined,
-                                color: RedesignColors.actionPrimary,
-                                size: 22,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Formulario de Atleta',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Editar el formulario de bienvenida',
-                                    style: TextStyle(
-                                      color: RedesignColors.primario400,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(Icons.chevron_right_rounded,
-                                color: RedesignColors.primario400),
-                          ],
-                        ),
-                      ),
+                  AdminSettingsTile(
+                    icon: Icons.assignment_outlined,
+                    title: 'Formulario de Atleta',
+                    subtitle: 'Editar el formulario de bienvenida',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const AdminIntakeEditorScreen()),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  AdminCard(
+                  AdminSettingsTile(
+                    icon: Icons.storefront_outlined,
+                    title: 'Gimnasios',
+                    subtitle: 'Cuentas, cupos y profes de sala',
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
                           builder: (_) => const AdminGymsScreen()),
                     ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.storefront_outlined,
-                            color: RedesignColors.actionPrimary, size: 24),
-                        SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Gimnasios',
-                                  style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 15)),
-                              SizedBox(height: 2),
-                              Text('Cuentas de gimnasio, cupos y profes de sala',
-                                  style: TextStyle(
-                                      color: RedesignColors.primario400,
-                                      fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded,
-                            color: RedesignColors.primario400),
-                      ],
-                    ),
                   ),
                   const SizedBox(height: 12),
-                  const AdminSupplementsEntry(),
+                  AdminSettingsTile(
+                    icon: Icons.medication_outlined,
+                    title: 'Suplementos',
+                    subtitle: 'Lista de agregado rápido',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const AdminSupplementCatalogScreen(
+                              asAdmin: true)),
+                    ),
+                  ),
                   const SizedBox(height: 28),
                   const AdminSectionLabel('Pendientes'),
                   const SizedBox(height: 12),

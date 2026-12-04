@@ -13,6 +13,13 @@ class AdminRedesignSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Sheets build under whatever theme the opener's context had; if that
+    // context sits above the screen's Theme(RedesignTheme) the legacy violet
+    // inputs/buttons leak in. Pin the theme here so it can't happen.
+    return Theme(data: RedesignTheme.theme, child: _sheet(context));
+  }
+
+  Widget _sheet(BuildContext context) {
     return Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.9,

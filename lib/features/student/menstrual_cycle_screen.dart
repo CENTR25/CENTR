@@ -130,10 +130,40 @@ class _MenstrualCycleScreenState extends ConsumerState<MenstrualCycleScreen> {
         'No se pudo guardar la duración');
   }
 
+  /// Turning tracking off offers to erase her whole history. Dismissing the
+  /// dialog leaves tracking on.
+  Future<void> _onTrackingChanged(bool enabled) async {
+    if (enabled) {
+      await _run(() => _service.setEnabled(true),
+          'No se pudo guardar el cambio');
+      return;
+    }
+    final deleteAll = await _confirm(
+      title: 'Desactivar seguimiento',
+      message: '¿Querés borrar también tu historial? Se eliminan tus '
+          'períodos, síntomas, estados de ánimo y método anticonceptivo. '
+          'No se puede deshacer.',
+      confirmLabel: 'Borrar mi historial',
+      cancelLabel: 'Conservar historial',
+    );
+    if (deleteAll == null) return;
+    await _run(
+      () => deleteAll
+          ? _service.disableAndDeleteAll()
+          : _service.setEnabled(false),
+      'No se pudo guardar el cambio',
+    );
+    if (deleteAll && mounted) {
+      ref.invalidate(menstrualContraceptiveProvider);
+      ref.invalidate(menstrualCycleLogsProvider);
+    }
+  }
+
   Future<bool?> _confirm({
     required String title,
     required String message,
     required String confirmLabel,
+    String cancelLabel = 'Cancelar',
   }) {
     return showDialog<bool>(
       context: context,
@@ -175,8 +205,8 @@ class _MenstrualCycleScreenState extends ConsumerState<MenstrualCycleScreen> {
                     foregroundColor: RedesignColors.primario300,
                     minimumSize: const Size(double.infinity, 44),
                   ),
-                  child: const Text('Cancelar',
-                      style: TextStyle(fontFamily: 'Metropolis')),
+                  child: Text(cancelLabel,
+                      style: const TextStyle(fontFamily: 'Metropolis')),
                 ),
               ],
             ),
@@ -250,8 +280,7 @@ class _MenstrualCycleScreenState extends ConsumerState<MenstrualCycleScreen> {
                                 value: settings.enabled,
                                 onChanged: _busy
                                     ? null
-                                    : (v) => _run(() => _service.setEnabled(v),
-                                        'No se pudo guardar el cambio'),
+                                    : (v) => _onTrackingChanged(v),
                                 activeThumbColor: RedesignColors.primario950,
                                 activeTrackColor: RedesignColors.actionPrimary,
                                 inactiveThumbColor: RedesignColors.primario300,

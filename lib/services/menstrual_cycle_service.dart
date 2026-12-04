@@ -176,6 +176,24 @@ class MenstrualCycleService {
         .eq('log_date', toDateColumn(date));
   }
 
+  /// Turns tracking off and erases everything she has logged: period dates,
+  /// daily mood/symptoms and contraceptive method. Sharing is switched off
+  /// too, so nothing stays visible to the trainer.
+  Future<void> disableAndDeleteAll() async {
+    final uid = _uid;
+    await _client.from('menstrual_cycle_entries').delete().eq('user_id', uid);
+    await _client
+        .from('menstrual_cycle_daily_logs')
+        .delete()
+        .eq('user_id', uid);
+    await _client.from('menstrual_cycle_health').delete().eq('user_id', uid);
+    await _upsertSettings({
+      'enabled': false,
+      'share_with_trainer': false,
+      'prompt_answered_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
   Future<void> deleteEntry(String id) async {
     await _client
         .from('menstrual_cycle_entries')

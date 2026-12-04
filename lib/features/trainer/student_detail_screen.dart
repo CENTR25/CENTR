@@ -9,6 +9,7 @@ import '../../core/utils/billing_format.dart';
 import '../../core/utils/check_in_schedule.dart';
 import '../../widgets/check_in_photo.dart';
 import '../../services/trainer_service.dart';
+import '../../services/gym_service.dart' show myTrainerGymProvider;
 import '../student/student_check_in_history_screen.dart';
 import 'routine_detail_screen.dart';
 import 'student_planning_screen.dart';
@@ -1438,6 +1439,8 @@ class _PlanTab extends ConsumerWidget {
           const SizedBox(height: 14),
 
           // ── Alimentación ──────────────────────────────────────────
+          // Hidden for profes de sala (no nutrition in the gym experience).
+          if (ref.watch(myTrainerGymProvider).valueOrNull == null) ...[
           _PlanCard(
             title: 'Alimentación',
             onEdit: onAssignMealPlan,
@@ -1500,6 +1503,7 @@ class _PlanTab extends ConsumerWidget {
                   ),
           ),
           const SizedBox(height: 14),
+          ],
 
           // ── Suplementación ────────────────────────────────────────
           _PlanCard(

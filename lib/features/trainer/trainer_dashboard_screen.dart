@@ -339,7 +339,11 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 const SizedBox(height: 28),
 
                 // Primeros pasos (auto-hides when all complete)
-                const _FirstStepsChecklist(),
+                // Profes de sala: onboarding checklist pending review with the
+                // client, so it is hidden for them for now.
+                if (ref.watch(myTrainerGymProvider).maybeWhen(
+                    data: (g) => g == null, orElse: () => false))
+                  const _FirstStepsChecklist(),
 
                 // Novedades — recent student activity (check-ins, workouts,
                 // weights, new active students). Latest few here; "Ver todas"
@@ -2756,7 +2760,9 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
     final routinesAsync = ref.watch(myRoutinesProvider);
     final mealPlansAsync = ref.watch(myMealPlansProvider);
 
-    final isRutinas = _tab == _PlanesTab.rutinas;
+    // Profes de sala don't manage nutrition: Rutinas only, no toggle.
+    final isGymTrainer = ref.watch(myTrainerGymProvider).valueOrNull != null;
+    final isRutinas = isGymTrainer || _tab == _PlanesTab.rutinas;
 
     return SingleChildScrollView(
       child: Column(
@@ -2792,6 +2798,7 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // ── Segmented toggle ────────────────────────────────────
+                if (!isGymTrainer) ...[
                 Container(
                   height: 46,
                   decoration: BoxDecoration(
@@ -2833,6 +2840,7 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                ],
 
                 // ── Search ──────────────────────────────────────────────
                 TextField(

@@ -245,6 +245,76 @@ class AdminService {
   Future<DeleteOrHideResult> deleteGlobalExercise(String exerciseId) =>
       deleteGlobalExercises([exerciseId]);
 
+  // ==================== GYMS ====================
+
+  /// Gyms with owner email/activation, profes and students counts.
+  Future<List<Map<String, dynamic>>> getGyms() async {
+    final gyms = List<Map<String, dynamic>>.from(await _client
+        .from('gyms')
+        .select('id, user_id, name, phone, max_students, created_at')
+        .order('name', ascending: true));
+    if (gyms.isEmpty) return gyms;
+    final trainers = await _client
+        .from('trainers')
+        .select('id, name, gym_id')
+        .not('gym_id', 'is', null);
+    final counts = await _alumnosCountByTrainer();
+    final owners = await _client
+        .from('profiles')
+        .select('id, email, first_login_at')
+        .inFilter('id', [for (final g in gyms) g['user_id']]);
+    final ownerById = {for (final o in owners) o['id']: o};
+    return [
+      for (final g in gyms)
+        () {
+          final mine =
+              [for (final t in trainers) if (t['gym_id'] == g['id']) t];
+          return {
+            ...g,
+            'owner': ownerById[g['user_id']],
+            'trainers': mine,
+            'students_count': mine.fold<int>(
+                0, (n, t) => n + (counts[t['id']] ?? 0)),
+          };
+        }(),
+    ];
+  }
+
+  /// Creates the gym account + invitation server-side (admin-auth).
+  Future<Map<String, dynamic>> createGym({
+    required String email,
+    required String name,
+    int? maxStudents,
+    String? phone,
+  }) =>
+      _invokeAdminAuth({
+        'action': 'create_gym',
+        'email': email,
+        'name': name,
+        'max_students': maxStudents,
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+      });
+
+  /// Admin-only (RLS gyms_admin_all + guard trigger blocks the gym itself).
+  Future<void> updateGymCap(String gymId, int? maxStudents) async {
+    await _client
+        .from('gyms')
+        .update({'max_students': maxStudents}).eq('id', gymId);
+  }
+
+  /// Link an existing trainer to a gym (or unlink with null). Admin-only:
+  /// trainers can never change their own gym (guard trigger).
+  Future<void> setTrainerGym(String trainerId, String? gymId) async {
+    await _client.from('trainers').update({'gym_id': gymId}).eq('id', trainerId);
+  }
+
+  Future<({String link, bool emailSent})> resendGymInvitation(
+      String userId) async {
+    final res =
+        await _invokeAdminAuth({'action': 'resend_invitation', 'user_id': userId});
+    return (link: res['link']?.toString() ?? '', emailSent: res['sent'] == true);
+  }
+
   // ==================== INVITATIONS ====================
 
   /// Generate invitation token (cryptographically random — it is the sole
@@ -477,6 +547,7 @@ class AdminService {
   /// Columns needed to render a trainer row/detail — never select('*').
   static const _trainerColumns =
       'id, name, specialty, profile_photo, phone, user_id, created_at, '
+      'gym_id, gyms(name), '
       'profiles!inner(email, first_login_at, is_active, created_at)';
 
   /// Header metrics for the admin Inicio screen (single round-trip RPC).
@@ -547,6 +618,8 @@ class AdminService {
     final trainers = await _client
         .from('trainers')
         .select('id, name, profile_photo')
+        // Profes de sala are covered by their gym, not a trainer plan.
+        .isFilter('gym_id', null)
         .order('created_at', ascending: false);
     final subByTrainer = await _activeSubByTrainer();
     return List<Map<String, dynamic>>.from(trainers)
@@ -732,6 +805,11 @@ final adminDashboardMetricsProvider =
 });
 
 /// Enriched trainer list (alumnos count + active subscription) for Entrenadores.
+final adminGymsProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(adminServiceProvider).getGyms();
+});
+
 final adminTrainersProvider =
     FutureProvider<List<Map<String, dynamic>>>((ref) async {
   final service = ref.watch(adminServiceProvider);

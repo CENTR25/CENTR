@@ -306,7 +306,9 @@ class AdminCard extends StatelessWidget {
           color: RedesignColors.secundario300.withValues(alpha: 0.14),
         ),
       ),
-      child: child,
+      // Transparent Material so ListTile/InkWell ink paints on the card
+      // instead of being hidden behind its decorated background.
+      child: Material(type: MaterialType.transparency, child: child),
     );
     if (onTap == null) return card;
     return GestureDetector(onTap: onTap, child: card);

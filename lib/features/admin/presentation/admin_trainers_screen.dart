@@ -45,7 +45,7 @@ class _AdminTrainersViewState extends ConsumerState<AdminTrainersView> {
       case _TrainerFilter.todos:
         return true;
       case _TrainerFilter.sinPlan:
-        return !hasSub;
+        return !hasSub && t['gym_id'] == null;
       case _TrainerFilter.activos:
         return hasSub;
       case _TrainerFilter.invitados:
@@ -211,6 +211,11 @@ class _TrainerCard extends StatelessWidget {
   const _TrainerCard({required this.trainer});
 
   String _subtitle() {
+    final gymName = (trainer['gyms'] as Map?)?['name'];
+    if (trainer['gym_id'] != null) {
+      final alumnos = trainer['alumnos_count'] as int? ?? 0;
+      return 'Profe de sala · ${gymName ?? 'Gimnasio'} · $alumnos alumnos';
+    }
     final sub = trainer['subscription'] as Map<String, dynamic>?;
     if (sub == null) return 'Sin suscripción';
     final plan = sub['subscription_plans'] as Map<String, dynamic>?;

@@ -8,6 +8,7 @@ import '../../shared/redesign_toast.dart';
 import '../widgets/admin_broadcast_sheet.dart';
 import '../widgets/admin_common.dart';
 import '../widgets/admin_invite_trainer_sheet.dart';
+import 'admin_gyms_screen.dart';
 import 'admin_intake_editor_screen.dart';
 import 'admin_profile_screen.dart';
 import 'admin_supplement_catalog_screen.dart';
@@ -164,6 +165,40 @@ class AdminHomeView extends ConsumerWidget {
                           ],
                         ),
                       ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  AdminCard(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const AdminGymsScreen()),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.storefront_outlined,
+                            color: RedesignColors.actionPrimary, size: 24),
+                        SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Gimnasios',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 15)),
+                              SizedBox(height: 2),
+                              Text('Cuentas de gimnasio, cupos y profes de sala',
+                                  style: TextStyle(
+                                      color: RedesignColors.primario400,
+                                      fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.chevron_right_rounded,
+                            color: RedesignColors.primario400),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),

@@ -264,10 +264,11 @@ class StorageService {
   /// public URL to store in affiliated_brands.logo_url.
   Future<String> uploadBrandLogoBytes(
     Uint8List bytes,
-    String extension,
-  ) async {
+    String extension, {
+    String folder = 'brand_logos',
+  }) async {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final path = 'brand_logos/logo_$timestamp.$extension';
+    final path = '$folder/logo_$timestamp.$extension';
 
     await _client.storage.from(_bucketName).uploadBinary(
           path,

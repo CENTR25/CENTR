@@ -12,10 +12,15 @@ import '../../shared/redesign_toast.dart';
 import '../widgets/admin_common.dart';
 
 /// Create / edit an affiliated brand (Figma Third Batch "Nueva marca").
+/// Also used by trainers for their private brands: pass [trainerId] and new
+/// brands are created owned by that trainer (RLS enforces ownership).
 class AdminBrandEditorScreen extends ConsumerStatefulWidget {
   final AffiliatedBrand? brand;
 
-  const AdminBrandEditorScreen({super.key, this.brand});
+  /// `trainers.id` when a trainer edits a private brand; null for admin/global.
+  final String? trainerId;
+
+  const AdminBrandEditorScreen({super.key, this.brand, this.trainerId});
 
   @override
   ConsumerState<AdminBrandEditorScreen> createState() =>
@@ -77,7 +82,13 @@ class _AdminBrandEditorScreenState
           picked.name.contains('.') ? picked.name.split('.').last : 'jpg';
       final url = await ref
           .read(storageServiceProvider)
-          .uploadBrandLogoBytes(bytes, ext);
+          .uploadBrandLogoBytes(
+            bytes,
+            ext,
+            folder: widget.trainerId == null
+                ? 'brand_logos'
+                : 'brand_logos/trainer_${widget.trainerId}',
+          );
       if (!mounted) return;
       setState(() {
         _logoUrl = url;
@@ -130,9 +141,12 @@ class _AdminBrandEditorScreenState
           logoUrl: _logoUrl,
           category: _category,
           discountLabel: _trimOrNull(_discountLabelCtrl),
+          trainerId: widget.trainerId,
         );
       }
       ref.invalidate(allBrandsProvider);
+      ref.invalidate(myOwnBrandsProvider);
+      ref.invalidate(trainerPrivateBrandsProvider);
       ref.invalidate(activeBrandsProvider);
       if (!mounted) return;
       final nav = Navigator.of(context);

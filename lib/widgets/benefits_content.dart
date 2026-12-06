@@ -13,7 +13,28 @@ class BenefitsContent extends ConsumerStatefulWidget {
   /// full-width stacked list. Defaults to the list (trainer screen passes none).
   final bool grid;
 
-  const BenefitsContent({super.key, this.grid = false});
+  /// Source of the brand list. Defaults to the global PRGS brands; the
+  /// student's "your trainer's brands" screen passes the trainer-private one.
+  final FutureProvider<List<AffiliatedBrand>>? brandsProvider;
+
+  /// Hide the PRGS "Contactar" banner (not relevant for trainer-private lists).
+  final bool showCtaBanner;
+
+  /// Optional disclaimer shown above the list.
+  final String? disclaimer;
+
+  /// Show the "Marcas o descuentos asociados a tu entrenador" button above the
+  /// list (only when the student's trainer has active private brands).
+  final bool showTrainerBrandsButton;
+
+  const BenefitsContent({
+    super.key,
+    this.grid = false,
+    this.brandsProvider,
+    this.showCtaBanner = true,
+    this.disclaimer,
+    this.showTrainerBrandsButton = false,
+  });
 
   @override
   ConsumerState<BenefitsContent> createState() => _BenefitsContentState();
@@ -51,10 +72,19 @@ class _BenefitsContentState extends ConsumerState<BenefitsContent> {
 
   @override
   Widget build(BuildContext context) {
-    final brandsAsync = ref.watch(activeBrandsProvider);
+    final provider = widget.brandsProvider ?? activeBrandsProvider;
+    final brandsAsync = ref.watch(provider);
+    final hasTrainerBrands = widget.showTrainerBrandsButton &&
+        (ref.watch(trainerPrivateBrandsProvider).valueOrNull?.isNotEmpty ??
+            false);
 
     return RefreshIndicator(
-      onRefresh: () async => ref.invalidate(activeBrandsProvider),
+      onRefresh: () async {
+        ref.invalidate(provider);
+        if (widget.showTrainerBrandsButton) {
+          ref.invalidate(trainerPrivateBrandsProvider);
+        }
+      },
       color: RedesignColors.actionPrimary,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -67,12 +97,31 @@ class _BenefitsContentState extends ConsumerState<BenefitsContent> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (hasTrainerBrands) ...[
+              _TrainerBrandsButton(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const StudentTrainerBrandsScreen(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+
+            if (widget.disclaimer != null) ...[
+              _DisclaimerNote(text: widget.disclaimer!),
+              const SizedBox(height: 16),
+            ],
+
             // ── CTA banner ────────────────────────────────────────────────
-            _CtaBanner(
-              onTap: () =>
-                  _openUrl(context, AppConstants.prgsBrandsWhatsappUrl),
-            ),
-            const SizedBox(height: 20),
+            if (widget.showCtaBanner) ...[
+              _CtaBanner(
+                onTap: () =>
+                    _openUrl(context, AppConstants.prgsBrandsWhatsappUrl),
+              ),
+              const SizedBox(height: 20),
+            ],
 
             // ── Category filter chips ─────────────────────────────────────
             SizedBox(
@@ -166,6 +215,116 @@ class _BenefitsContentState extends ConsumerState<BenefitsContent> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Trainer-private brands entry point + disclaimer
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Disclaimer shown on the trainer-private brands list.
+const String kTrainerBrandsDisclaimer =
+    'PRGS no está asociado a estas marcas, son pura y exclusivamente '
+    'arreglos internos con TU entrenador.';
+
+class _TrainerBrandsButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _TrainerBrandsButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(RedesignRadius.buttonSm),
+          border: Border.all(color: RedesignColors.actionPrimary, width: 1.2),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.local_offer_outlined,
+                size: 18, color: RedesignColors.actionPrimary),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Marcas o descuentos asociados a tu entrenador',
+                style: TextStyle(
+                  fontFamily: 'Metropolis',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: RedesignColors.actionPrimary,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded,
+                size: 20, color: RedesignColors.actionPrimary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DisclaimerNote extends StatelessWidget {
+  final String text;
+  const _DisclaimerNote({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: RedesignColors.primario700,
+        borderRadius: BorderRadius.circular(RedesignRadius.buttonSm),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline_rounded,
+              size: 18, color: Colors.white70),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                fontSize: 12.5,
+                height: 1.35,
+                color: Colors.white70,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Student screen listing the private brands/discounts of their trainer.
+class StudentTrainerBrandsScreen extends StatelessWidget {
+  const StudentTrainerBrandsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: RedesignTheme.theme,
+      child: Scaffold(
+        backgroundColor: RedesignColors.background,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          title: const Text('Marcas de tu entrenador'),
+        ),
+        body: BenefitsContent(
+          brandsProvider: trainerPrivateBrandsProvider,
+          showCtaBanner: false,
+          disclaimer: kTrainerBrandsDisclaimer,
         ),
       ),
     );

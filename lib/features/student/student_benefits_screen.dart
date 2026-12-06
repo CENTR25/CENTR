@@ -51,7 +51,7 @@ class _StudentBenefitsScreenState extends State<StudentBenefitsScreen> {
             ),
           ],
         ),
-        body: BenefitsContent(grid: _grid),
+        body: BenefitsContent(grid: _grid, showTrainerBrandsButton: true),
       ),
     );
   }

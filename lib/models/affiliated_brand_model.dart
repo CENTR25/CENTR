@@ -14,6 +14,9 @@ class AffiliatedBrand {
   final String? category;
   /// Free-text discount headline, e.g. "15% OFF", "2x1", "Envío gratis".
   final String? discountLabel;
+  /// Owning trainer (`trainers.id`). null = global PRGS brand; set = private
+  /// brand visible only to that trainer's students.
+  final String? trainerId;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -30,9 +33,13 @@ class AffiliatedBrand {
     this.benefitDescription,
     this.category,
     this.discountLabel,
+    this.trainerId,
     this.createdAt,
     this.updatedAt,
   });
+
+  /// True for a trainer-private brand (not part of the global PRGS list).
+  bool get isTrainerPrivate => trainerId != null;
 
   bool get hasWebsite => (websiteUrl?.trim().isNotEmpty ?? false);
   bool get hasInstagram => (instagramUrl?.trim().isNotEmpty ?? false);
@@ -69,6 +76,7 @@ class AffiliatedBrand {
       benefitDescription: asStr(json['benefit_description']),
       category: asStr(json['category']),
       discountLabel: asStr(json['discount_label']),
+      trainerId: asStr(json['trainer_id']),
       createdAt: asDate(json['created_at']),
       updatedAt: asDate(json['updated_at']),
     );
@@ -100,6 +108,7 @@ class AffiliatedBrand {
       benefitDescription: benefitDescription ?? this.benefitDescription,
       category: category ?? this.category,
       discountLabel: discountLabel ?? this.discountLabel,
+      trainerId: trainerId,
       createdAt: createdAt,
       updatedAt: updatedAt,
     );

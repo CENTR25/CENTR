@@ -43,4 +43,31 @@ void main() {
       expect(l['qty'], 'a gusto');
     });
   });
+
+  group('trainer in-place quantity edit', () {
+    test('re-scaling an already scaled line round-trips and totals follow', () {
+      const rice = {'name': 'Arroz', 'qty': '100 g', 'kcal': 130, 'p': 2.7, 'c': 28.0, 'f': 0.3};
+      const egg = {'name': 'Huevo', 'qty': '2 u', 'kcal': 140, 'p': 12.0, 'c': 1.0, 'f': 10.0};
+      final foods = <Map<String, dynamic>>[rice, egg];
+      foods[0] = scaleFoodLine(foods[0], 250);
+      expect(foods[0]['qty'], '250 g');
+      expect(foods[0]['kcal'], 325);
+      final total = foods.fold<MacroTotals>(MacroTotals.zero,
+          (s, l) => s + optionMacros({'calories': l['kcal'], 'macros': l}));
+      expect(total.kcal, 465);
+      expect(total.c, closeTo(71, 0.01));
+      // Edit the same line again, back to the original amount.
+      foods[0] = scaleFoodLine(foods[0], 100);
+      expect(foods[0]['kcal'], 130);
+      expect(foods[0]['c'], 28.0);
+      expect(foods[0]['qty'], '100 g');
+    });
+
+    test('decimal amounts keep the unit', () {
+      final l = scaleFoodLine(
+          {'name': 'Leche', 'qty': '200 ml', 'kcal': 100, 'p': 6.0, 'c': 10.0, 'f': 4.0}, 1.5 * 100);
+      expect(l['qty'], '150 ml');
+      expect(l['kcal'], 75);
+    });
+  });
 }

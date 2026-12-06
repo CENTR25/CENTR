@@ -36,6 +36,7 @@ import 'trainer_stats_screen.dart';
 import 'trainer_settings_screen.dart';
 import 'trainer_novedades_screen.dart';
 import 'trainer_finance_screen.dart';
+import 'trainer_benefits_screen.dart';
 import 'help_screen.dart';
 import 'trainer_messages_screen.dart';
 import '../../../services/messaging_service.dart';
@@ -325,17 +326,21 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                _SecondaryActionButton(
-                  icon: Icons.event_note_rounded,
-                  label: 'Planificaciones',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const TrainerPlanningsScreen(),
+                // Planificaciones is still in development: only allow-listed
+                // trainers (app_settings.plannings_allowed_emails) see it.
+                if (ref.watch(canSeePlanningsProvider).valueOrNull ?? false) ...[
+                  const SizedBox(height: 12),
+                  _SecondaryActionButton(
+                    icon: Icons.event_note_rounded,
+                    label: 'Planificaciones',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const TrainerPlanningsScreen(),
+                      ),
                     ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 28),
 
                 // Primeros pasos (auto-hides when all complete)
@@ -3730,6 +3735,17 @@ class _ProfileView extends ConsumerWidget {
                     context,
                     MaterialPageRoute(
                       builder: (_) => const TrainerNovedadesScreen(),
+                    ),
+                  ),
+                ),
+                _ProfileMenuRow(
+                  icon: Icons.card_giftcard_rounded,
+                  title: 'Beneficios',
+                  subtitle: 'Descuentos PRGS y tus propias marcas',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const TrainerBenefitsScreen(),
                     ),
                   ),
                 ),

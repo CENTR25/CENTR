@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/analytics/analytics.dart';
+import '../core/utils/cardio_format.dart';
 import 'supabase_service.dart';
 import 'storage_service.dart';
 import 'exercise_import.dart';
@@ -371,19 +372,21 @@ class TrainerService {
     String? duration,
     String? level,
     String? note,
+    String? timing,
     required List<int> days,
   }) async {
-    final desc = [
-      if (activity != null && activity.isNotEmpty) activity,
-      if (duration != null && duration.isNotEmpty) duration,
-      if (level != null && level.isNotEmpty) 'Nivel $level',
-    ].join(' · ');
+    final desc = cardioSummary(
+      activity: activity,
+      duration: duration,
+      level: level,
+    );
 
     final updates = <String, dynamic>{
       'cardio_activity': activity,
       'cardio_duration': duration,
       'cardio_level': level,
       'cardio_note': note,
+      'cardio_timing': timing,
       'cardio_description': desc.isEmpty ? null : desc,
       'cardio_days': days,
     };
@@ -1443,6 +1446,27 @@ class TrainerService {
           'sort_order': item['sort_order'],
         },
     ]);
+  }
+
+  /// Persist how many days a plan spans (the editor's "+" pill). Only grows or
+  /// sets the column; it never deletes meals. RLS limits it to the owner.
+  Future<void> setMealPlanDays(String planId, int days) async {
+    await _client.from('meal_plans').update({
+      'days': days,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', planId);
+  }
+
+  /// Delete EVERY meal option of one plan (all days), keeping the plan, its
+  /// days and slots. Scoped by meal_plan_id; RLS (owns_meal_plan) additionally
+  /// restricts it to the caller's own plans. Returns how many rows went away.
+  Future<int> clearMealPlanItems(String planId) async {
+    final res = await _client
+        .from('meal_plan_items')
+        .delete()
+        .eq('meal_plan_id', planId)
+        .select('id');
+    return (res as List).length;
   }
 
   /// Remove item from meal plan

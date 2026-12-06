@@ -52,8 +52,8 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
   int _currentDay = 1;
 
   // How many days to show. Null = derive from the data (max day with meals).
-  // The "+" pill bumps this so the trainer can build out empty days before
-  // adding meals to them (there is no days column on meal_plans).
+  // The "+" pill bumps this (after persisting meal_plans.days) so the new empty
+  // day shows immediately, before the plan provider refreshes.
   int? _dayCountOverride;
 
   // After personalizing, we work on the COPY's id.
@@ -206,6 +206,103 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
       ref.invalidate(myMealPlansProvider);
       if (context.mounted) {
         showRedesignToast(context, title: '¡Plan actualizado!');
+      }
+    }
+  }
+
+  // ── Add day / clear meals ──────────────────────────────────────────────────
+
+  /// "+" pill: persist the new day count on the plan so an empty day survives
+  /// leaving the screen, then show it.
+  Future<void> _addDay(
+      BuildContext context, Map<String, dynamic> plan, int dayCount) async {
+    if (dayCount >= kMaxPlanDays) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Máximo $kMaxPlanDays días por plan.'),
+            backgroundColor: RedesignColors.danger),
+      );
+      return;
+    }
+    final allowed = await _checkEditGate(context, plan);
+    if (!allowed || !context.mounted) return;
+    try {
+      await ref
+          .read(trainerServiceProvider)
+          .setMealPlanDays(_activePlanId, dayCount + 1);
+      ref.invalidate(mealPlanDetailProvider(_activePlanId));
+      ref.invalidate(myMealPlansProvider);
+      if (!mounted) return;
+      setState(() {
+        _dayCountOverride = dayCount + 1;
+        _currentDay = dayCount + 1;
+      });
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text('No se pudo agregar el día: $e'),
+              backgroundColor: RedesignColors.danger),
+        );
+      }
+    }
+  }
+
+  /// "Limpiar comidas": delete every meal of the plan (all days) after a
+  /// confirmation. The plan, its days and slots stay.
+  Future<void> _clearAllMeals(
+      BuildContext context, Map<String, dynamic> plan) async {
+    final allowed = await _checkEditGate(context, plan);
+    if (!allowed || !context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Theme(
+        data: RedesignTheme.theme,
+        child: AlertDialog(
+          backgroundColor: RedesignColors.primario900,
+          title: const Text('¿Limpiar todas las comidas?',
+              style: TextStyle(color: RedesignColors.primario50)),
+          content: const Text(
+              'Se borran TODAS las comidas de TODOS los días de este plan. '
+              'Los días y los momentos del plan se mantienen. '
+              'Esta acción no se puede deshacer.',
+              style: TextStyle(color: RedesignColors.primario300)),
+          actions: [
+            TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: RedesignColors.primario300,
+                  minimumSize: const Size(0, 44)),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: RedesignColors.peligro400,
+                  minimumSize: const Size(0, 44)),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Borrar todo'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      // After personalizing, this is the student's copy, never the template.
+      await ref.read(trainerServiceProvider).clearMealPlanItems(_activePlanId);
+      ref.invalidate(mealPlanDetailProvider(_activePlanId));
+      ref.invalidate(myMealPlansProvider);
+      if (context.mounted) {
+        showRedesignToast(context,
+            title: 'Comidas eliminadas', icon: Icons.delete_rounded);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text('Error: $e'),
+              backgroundColor: RedesignColors.danger),
+        );
       }
     }
   }
@@ -568,10 +665,7 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: GestureDetector(
-                            onTap: () => setState(() {
-                              _dayCountOverride = dayCount + 1;
-                              _currentDay = dayCount + 1;
-                            }),
+                            onTap: () => _addDay(context, plan, dayCount),
                             child: Container(
                               alignment: Alignment.center,
                               padding: const EdgeInsets.symmetric(
@@ -634,6 +728,24 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                     },
                   ),
                 ),
+
+                // ── Clear all meals ───────────────────────────────────────
+                if (items.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: TextButton.icon(
+                        onPressed: () => _clearAllMeals(context, plan),
+                        style: TextButton.styleFrom(
+                          foregroundColor: RedesignColors.peligro400,
+                          minimumSize: const Size(0, 36),
+                        ),
+                        icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+                        label: const Text('Limpiar comidas'),
+                      ),
+                    ),
+                  ),
 
                 // ── Day content ───────────────────────────────────────────
                 Expanded(
@@ -1824,6 +1936,32 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
     });
   }
 
+  /// Change one food line's quantity in place: kcal and P/C/G rescale
+  /// linearly (same math as the student's "Editar cantidades"), and the
+  /// option's auto name/kcal re-sync. Free-text quantities ("a gusto") can't
+  /// be scaled, so they stay read-only.
+  Future<void> _editFoodQty(int i) async {
+    if (i >= _foods.length) return;
+    final q = parseQty(_foods[i]['qty']?.toString());
+    if (q == null) return;
+    final v = await showDialog<double>(
+      context: context,
+      builder: (_) => Theme(
+        data: RedesignTheme.theme,
+        child: _QtyDialog(
+          name: '${_foods[i]['name'] ?? ''}',
+          amount: q.amount,
+          unit: q.unit,
+        ),
+      ),
+    );
+    if (v == null || !mounted || i >= _foods.length) return;
+    setState(() {
+      _foods[i] = scaleFoodLine(_foods[i], v);
+      _syncFromFoods();
+    });
+  }
+
   // ── Photo upload ───────────────────────────────────────────────────────────
 
   Future<void> _pickPhoto() async {
@@ -2116,6 +2254,7 @@ class _NuevaComidaSheetState extends ConsumerState<_NuevaComidaSheet> {
                     totalF: _sumMacro('f'),
                     fmt: _fmt,
                     onRemove: _removeFood,
+                    onEditQty: _editFoodQty,
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -2482,6 +2621,7 @@ class _FoodListCard extends StatelessWidget {
   final double totalF;
   final String Function(double) fmt;
   final void Function(int index) onRemove;
+  final void Function(int index) onEditQty;
 
   const _FoodListCard({
     required this.foods,
@@ -2491,6 +2631,7 @@ class _FoodListCard extends StatelessWidget {
     required this.totalF,
     required this.fmt,
     required this.onRemove,
+    required this.onEditQty,
   });
 
   @override
@@ -2537,6 +2678,13 @@ class _FoodListCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (parseQty(foods[i]['qty']?.toString()) != null)
+                  IconButton(
+                    onPressed: () => onEditQty(i),
+                    tooltip: 'Editar cantidad',
+                    icon: const Icon(Icons.edit_rounded,
+                        color: RedesignColors.secundario300, size: 18),
+                  ),
                 IconButton(
                   onPressed: () => onRemove(i),
                   tooltip: 'Quitar',
@@ -2559,6 +2707,72 @@ class _FoodListCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Quantity prompt for one food line; pops the new amount (> 0) or null.
+class _QtyDialog extends StatefulWidget {
+  final String name;
+  final double amount;
+  final String unit;
+
+  const _QtyDialog(
+      {required this.name, required this.amount, required this.unit});
+
+  @override
+  State<_QtyDialog> createState() => _QtyDialogState();
+}
+
+class _QtyDialogState extends State<_QtyDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: fmtGrams(widget.amount));
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final v = double.tryParse(_ctrl.text.trim().replaceAll(',', '.'));
+    if (v == null || v <= 0) return;
+    Navigator.pop(context, v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: RedesignColors.primario900,
+      title: Text(widget.name.isEmpty ? 'Cantidad' : widget.name,
+          style: const TextStyle(color: RedesignColors.primario50)),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onSubmitted: (_) => _submit(),
+        style: const TextStyle(color: RedesignColors.primario50),
+        decoration: InputDecoration(
+          labelText: 'Cantidad',
+          suffixText: widget.unit,
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+              foregroundColor: RedesignColors.primario300,
+              minimumSize: const Size(0, 44)),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(
+              foregroundColor: RedesignColors.secundario300,
+              minimumSize: const Size(0, 44)),
+          onPressed: _submit,
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }

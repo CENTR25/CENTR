@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/first_step_config.dart';
+import 'auth_service.dart' show currentUserProvider;
 import 'supabase_service.dart';
 
 /// Global key/value app settings (admin-managed). Currently backs the
@@ -25,6 +26,23 @@ class AppSettingsService {
     } catch (e) {
       debugPrint('Error reading app setting "$key": $e');
       return fallback;
+    }
+  }
+
+  /// Read a JSON array of strings; [] when missing/malformed/offline.
+  Future<List<String>> getStringList(String key) async {
+    try {
+      final row = await _client
+          .from('app_settings')
+          .select('value')
+          .eq('key', key)
+          .maybeSingle();
+      final value = row?['value'];
+      if (value is! List) return const [];
+      return [for (final v in value) if (v is String) v.trim().toLowerCase()];
+    } catch (e) {
+      debugPrint('Error reading app setting "$key": $e');
+      return const [];
     }
   }
 
@@ -77,4 +95,17 @@ final recipesEnabledProvider = FutureProvider<bool>((ref) async {
 final firstStepsConfigProvider =
     FutureProvider<List<FirstStepConfig>>((ref) async {
   return ref.read(appSettingsServiceProvider).getFirstSteps();
+});
+
+/// Whether the signed-in trainer may see the "Planificaciones" screen (still
+/// under development, hidden from regular trainers). Allow-list of lowercase
+/// emails in app_settings.plannings_allowed_emails (admin-managed). Fails
+/// closed: empty/unreadable list or no email -> hidden.
+final canSeePlanningsProvider = FutureProvider<bool>((ref) async {
+  final email = ref.watch(currentUserProvider)?.email.trim().toLowerCase();
+  if (email == null || email.isEmpty) return false;
+  final allowed = await ref
+      .read(appSettingsServiceProvider)
+      .getStringList('plannings_allowed_emails');
+  return allowed.contains(email);
 });

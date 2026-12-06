@@ -343,8 +343,10 @@ class _StudentRoutineScreenState extends ConsumerState<StudentRoutineScreen> {
     final days = ((cardio['days'] as List?) ?? const [])
         .map((d) => (d as num).toInt());
     if (!days.contains(_selectedDay)) return null;
+    final timing = (cardio['timing'] as String? ?? '').trim();
     return [
       (cardio['description'] as String? ?? '').trim(),
+      if (timing.isNotEmpty) 'Cuándo: $timing',
       (cardio['note'] as String? ?? '').trim(),
     ].where((t) => t.isNotEmpty).join('\n');
   }

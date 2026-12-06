@@ -22,6 +22,7 @@ import 'intake_view_screen.dart';
 import 'student_cycle_card.dart';
 import 'check_in_comparison_screen.dart';
 import 'cardio_editor_screen.dart';
+import '../../core/utils/cardio_format.dart';
 import 'food_edit_sheet.dart' show confirmDestructive;
 import 'supplements_editor_screen.dart';
 import '../shared/chat_screen.dart';
@@ -201,26 +202,8 @@ class _StudentDetailScreenState extends ConsumerState<StudentDetailScreen> {
                             _showAssignRoutineSheet(context),
                         onAssignMealPlan: () =>
                             _showAssignMealPlanSheet(context),
-                        onEditCardio: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => CardioEditorScreen(
-                              athleteId: widget.studentId,
-                              studentName: name,
-                              initialActivity: student['cardio_activity']
-                                  as String?,
-                              initialDuration: student['cardio_duration']
-                                  as String?,
-                              initialLevel:
-                                  student['cardio_level'] as String?,
-                              initialNote:
-                                  student['cardio_note'] as String?,
-                              initialDays: (student['cardio_days'] as List?)
-                                      ?.cast<int>() ??
-                                  [],
-                            ),
-                          ),
-                        ),
+                        onEditCardio: () =>
+                            _openCardioEditor(context, widget.studentId, name, student),
                         onEditSupplements: () => Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -906,6 +889,47 @@ class _TabPill extends StatelessWidget {
   }
 }
 
+/// Opens the cardio editor pre-filled from the student's athletes row.
+/// Shared by the Plan tab and the "Le toca hoy" cardio row.
+void _openCardioEditor(
+  BuildContext context,
+  String studentId,
+  String studentName,
+  Map<String, dynamic> student,
+) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => CardioEditorScreen(
+        athleteId: studentId,
+        studentName: studentName,
+        initialActivity: student['cardio_activity'] as String?,
+        initialDuration: student['cardio_duration']?.toString(),
+        initialLevel: student['cardio_level'] as String?,
+        initialNote: student['cardio_note'] as String?,
+        initialTiming: student['cardio_timing'] as String?,
+        initialDays: (student['cardio_days'] as List?)
+                ?.map((d) => (d as num).toInt())
+                .toList() ??
+            [],
+      ),
+    ),
+  );
+}
+
+/// Cardio one-liner for trainer rows: rebuilt from the structured fields (so
+/// minutes show their unit), falling back to the legacy description.
+String _cardioRowTitle(Map<String, dynamic> student) {
+  final summary = cardioSummary(
+    activity: student['cardio_activity']?.toString(),
+    duration: student['cardio_duration']?.toString(),
+    level: student['cardio_level']?.toString(),
+  );
+  return summary.isNotEmpty
+      ? summary
+      : (student['cardio_description'] as String? ?? '');
+}
+
 // ---------------------------------------------------------------------------
 // Semana tab
 // ---------------------------------------------------------------------------
@@ -985,8 +1009,7 @@ class _SemanaTab extends StatelessWidget {
       (r) => r['is_active'] == true,
       orElse: () => null,
     );
-    final cardioDesc =
-        student['cardio_description'] as String? ?? '';
+    final cardioDesc = _cardioRowTitle(student);
 
     // Month abbreviation for week label
     final endOfWeek = monday.add(const Duration(days: 6));
@@ -1187,7 +1210,8 @@ class _SemanaTab extends StatelessWidget {
               iconColor: RedesignColors.warning,
               title: cardioDesc,
               subtitle: 'Cardio',
-              onTap: () {},
+              onTap: () => _openCardioEditor(
+                  context, studentId, studentName, student),
             ),
             const SizedBox(height: 8),
           ],
@@ -1288,8 +1312,7 @@ class _PlanTab extends ConsumerWidget {
       orElse: () => null,
     );
 
-    final cardioDesc =
-        student['cardio_description'] as String? ?? '';
+    final cardioDesc = _cardioRowTitle(student);
     final cardioDays = student['cardio_days'] as List?;
 
     // Structured supplements via provider.

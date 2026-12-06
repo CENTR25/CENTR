@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/cardio_format.dart';
 import '../../services/trainer_service.dart';
 import '../shared/redesign_toast.dart';
 import 'student_detail_screen.dart';
@@ -17,6 +19,7 @@ class CardioEditorScreen extends ConsumerStatefulWidget {
   final String? initialDuration;
   final String? initialLevel;
   final String? initialNote;
+  final String? initialTiming;
   final List<int> initialDays;
 
   const CardioEditorScreen({
@@ -27,6 +30,7 @@ class CardioEditorScreen extends ConsumerStatefulWidget {
     this.initialDuration,
     this.initialLevel,
     this.initialNote,
+    this.initialTiming,
     this.initialDays = const [],
   });
 
@@ -36,18 +40,18 @@ class CardioEditorScreen extends ConsumerStatefulWidget {
 }
 
 class _CardioEditorScreenState extends ConsumerState<CardioEditorScreen> {
-  static const _activities = [
-    'Escaladora',
-    'Cinta',
-    'Bici',
-    'Elíptica',
-    'Caminata',
-  ];
 
   // L M X J V S D → ints 1..7 (Mon=1, Sun=7)
   static const _dayLabels = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
+  // Activity: preset name, or "Otro" (_activityOther) with free text.
   late String? _activity;
+  late bool _activityOther;
+  late final TextEditingController _activityOtherCtrl;
+  // Timing: preset key, or "Otro" (_timingOther) with free text.
+  late String? _timing;
+  late bool _timingOther;
+  late final TextEditingController _timingOtherCtrl;
   late final TextEditingController _durationCtrl;
   late final TextEditingController _levelCtrl;
   late final TextEditingController _noteCtrl;
@@ -57,9 +61,19 @@ class _CardioEditorScreenState extends ConsumerState<CardioEditorScreen> {
   @override
   void initState() {
     super.initState();
-    _activity = widget.initialActivity;
-    _durationCtrl =
-        TextEditingController(text: widget.initialDuration ?? '');
+    final act = widget.initialActivity;
+    _activityOther = isCustomCardioActivity(act);
+    _activity = _activityOther ? null : act;
+    _activityOtherCtrl =
+        TextEditingController(text: _activityOther ? act!.trim() : '');
+    final tim = widget.initialTiming;
+    _timingOther = CardioTiming.isCustom(tim);
+    _timing = _timingOther ? null : tim;
+    _timingOtherCtrl =
+        TextEditingController(text: _timingOther ? tim!.trim() : '');
+    // Minutes are numeric only; legacy free text ("30 min") keeps its digits.
+    _durationCtrl = TextEditingController(
+        text: cardioDurationDigits(widget.initialDuration));
     _levelCtrl =
         TextEditingController(text: widget.initialLevel ?? '');
     _noteCtrl =
@@ -69,21 +83,48 @@ class _CardioEditorScreenState extends ConsumerState<CardioEditorScreen> {
 
   @override
   void dispose() {
+    _activityOtherCtrl.dispose();
+    _timingOtherCtrl.dispose();
     _durationCtrl.dispose();
     _levelCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
   }
 
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: RedesignColors.danger,
+      ),
+    );
+  }
+
   Future<void> _save() async {
+    final activity =
+        _activityOther ? _activityOtherCtrl.text.trim() : _activity;
+    final timing = _timingOther ? _timingOtherCtrl.text.trim() : _timing;
+    if (_activityOther && activity!.isEmpty) {
+      _showError('Escribí el tipo de cardio');
+      return;
+    }
+    if (_timingOther && timing!.isEmpty) {
+      _showError('Escribí cuándo realizar el cardio');
+      return;
+    }
+    final minutes = int.tryParse(_durationCtrl.text.trim());
+    if (_durationCtrl.text.trim().isNotEmpty &&
+        (minutes == null || minutes < 1 || minutes > 600)) {
+      _showError('La duración debe ser un número de minutos (1 a 600)');
+      return;
+    }
     setState(() => _loading = true);
     try {
       await ref.read(trainerServiceProvider).updateAthleteCardioFull(
             widget.athleteId,
-            activity: _activity,
-            duration: _durationCtrl.text.trim().isEmpty
-                ? null
-                : _durationCtrl.text.trim(),
+            activity: (activity == null || activity.isEmpty) ? null : activity,
+            timing: (timing == null || timing.isEmpty) ? null : timing,
+            duration: minutes == null ? null : '$minutes',
             level: _levelCtrl.text.trim().isEmpty
                 ? null
                 : _levelCtrl.text.trim(),
@@ -166,16 +207,35 @@ class _CardioEditorScreenState extends ConsumerState<CardioEditorScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: _activities.map((act) {
-                  final selected = _activity == act;
-                  return _SelectPill(
-                    label: act,
-                    selected: selected,
-                    onTap: () =>
-                        setState(() => _activity = selected ? null : act),
-                  );
-                }).toList(),
+                children: [
+                  ...cardioActivities.map((act) {
+                    final selected = !_activityOther && _activity == act;
+                    return _SelectPill(
+                      label: act,
+                      selected: selected,
+                      onTap: () => setState(() {
+                        _activityOther = false;
+                        _activity = selected ? null : act;
+                      }),
+                    );
+                  }),
+                  _SelectPill(
+                    label: 'Otro',
+                    selected: _activityOther,
+                    onTap: () => setState(() {
+                      _activityOther = !_activityOther;
+                      _activity = null;
+                    }),
+                  ),
+                ],
               ),
+              if (_activityOther) ...[
+                const SizedBox(height: 10),
+                _FrostedInput(
+                  controller: _activityOtherCtrl,
+                  hint: 'Ej: Natación',
+                ),
+              ],
               const SizedBox(height: 22),
 
               // ── Duración + Nivel ───────────────────────────────────────
@@ -189,7 +249,12 @@ class _CardioEditorScreenState extends ConsumerState<CardioEditorScreen> {
                         const SizedBox(height: 8),
                         _FrostedInput(
                           controller: _durationCtrl,
-                          hint: 'Ej: 30 min',
+                          hint: 'Minutos. Ej: 30',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(3),
+                          ],
                         ),
                       ],
                     ),
@@ -237,6 +302,43 @@ class _CardioEditorScreenState extends ConsumerState<CardioEditorScreen> {
                   );
                 }),
               ),
+              const SizedBox(height: 22),
+
+              // ── Cuándo realizar ────────────────────────────────────────
+              _SectionLabel(label: 'Cuándo realizar'),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ...CardioTiming.presets.map((p) {
+                    final selected = !_timingOther && _timing == p.$1;
+                    return _SelectPill(
+                      label: p.$2,
+                      selected: selected,
+                      onTap: () => setState(() {
+                        _timingOther = false;
+                        _timing = selected ? null : p.$1;
+                      }),
+                    );
+                  }),
+                  _SelectPill(
+                    label: 'Otro',
+                    selected: _timingOther,
+                    onTap: () => setState(() {
+                      _timingOther = !_timingOther;
+                      _timing = null;
+                    }),
+                  ),
+                ],
+              ),
+              if (_timingOther) ...[
+                const SizedBox(height: 10),
+                _FrostedInput(
+                  controller: _timingOtherCtrl,
+                  hint: 'Ej: Antes de dormir',
+                ),
+              ],
               const SizedBox(height: 22),
 
               // ── Nota ───────────────────────────────────────────────────
@@ -302,12 +404,14 @@ class _FrostedInput extends StatelessWidget {
   final String hint;
   final int maxLines;
   final TextInputType keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
 
   const _FrostedInput({
     required this.controller,
     required this.hint,
     this.maxLines = 1,
     this.keyboardType = TextInputType.text,
+    this.inputFormatters,
   });
 
   @override
@@ -316,6 +420,7 @@ class _FrostedInput extends StatelessWidget {
       controller: controller,
       maxLines: maxLines,
       keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
       style: const TextStyle(
         color: RedesignColors.primario50,
         fontSize: 15,

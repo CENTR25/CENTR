@@ -121,8 +121,11 @@ const kWeekdayNames = [
   'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo',
 ];
 
+/// Max days a plan can span; mirrors meal_plan_items_day_number_check (<= 31).
+const kMaxPlanDays = 31;
+
 /// Number of days a plan shows: stored `days` (fallback 7 for legacy) or the
-/// furthest day holding meals, whichever is larger (max 7).
+/// furthest day holding meals, whichever is larger (max [kMaxPlanDays]).
 int planDayCount(Map<String, dynamic>? plan) {
   final stored = (plan?['days'] as num?)?.toInt() ?? 7;
   var maxItem = 0;
@@ -130,7 +133,7 @@ int planDayCount(Map<String, dynamic>? plan) {
     final d = i is Map ? (i['day_number'] as num?)?.toInt() : null;
     if (d != null && d > maxItem) maxItem = d;
   }
-  return (stored > maxItem ? stored : maxItem).clamp(1, 7);
+  return (stored > maxItem ? stored : maxItem).clamp(1, kMaxPlanDays);
 }
 
 /// Label for day [day] (1-based): custom `day_labels[day-1]` or "Día N".

@@ -80,7 +80,7 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
   }
 
   int get _daysCount =>
-      (int.tryParse(_daysController.text.trim()) ?? 7).clamp(1, 7);
+      (int.tryParse(_daysController.text.trim()) ?? 7).clamp(1, kMaxPlanDays);
 
   /// Resize day-label controllers to the days field (keeps typed text).
   void _syncDayCtrls() {

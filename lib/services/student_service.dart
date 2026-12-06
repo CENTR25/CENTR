@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:north_star/core/utils/billing_format.dart' show asStr;
+import 'package:north_star/core/utils/cardio_format.dart';
 import 'package:north_star/core/utils/check_in_schedule.dart';
 import 'package:north_star/services/supabase_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1095,7 +1097,9 @@ class StudentService {
 
     final response = await _client
         .from('athletes')
-        .select('cardio_description, cardio_days, cardio_note')
+        .select(
+            'cardio_description, cardio_days, cardio_note, cardio_activity, '
+            'cardio_duration, cardio_level, cardio_timing')
         .eq('id', athleteId)
         .maybeSingle();
 
@@ -1108,10 +1112,21 @@ class StudentService {
       days = List<int>.from(response['cardio_days'] as List);
     }
 
+    // Rebuild the summary from the structured fields so the duration always
+    // carries its unit ("11" -> "11 min"); legacy rows fall back to the
+    // stored description.
+    final summary = cardioSummary(
+      activity: asStr(response['cardio_activity']),
+      duration: asStr(response['cardio_duration']),
+      level: asStr(response['cardio_level']),
+    );
     return {
-      'description': response['cardio_description'] as String? ?? '',
+      'description': summary.isNotEmpty
+          ? summary
+          : (asStr(response['cardio_description']) ?? ''),
       'days': days,
-      'note': response['cardio_note'] as String? ?? '',
+      'note': asStr(response['cardio_note']) ?? '',
+      'timing': CardioTiming.label(asStr(response['cardio_timing'])) ?? '',
     };
   }
 

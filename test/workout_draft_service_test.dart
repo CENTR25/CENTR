@@ -90,4 +90,33 @@ void main() {
     expect(await service.load('r1', 1), isNull);
     expect(await service.load('r2', 5), isNull);
   });
+
+  test('pendingExtra round-trips and is absent from old drafts', () {
+    final withExtra = WorkoutDraft(
+      routineId: 'r1',
+      dayNumber: 1,
+      startedAt: null,
+      exerciseCount: 2,
+      visitOrder: const [0, 1],
+      visitPos: 0,
+      currentSet: 1,
+      recordedWeights: const {},
+      recordedReps: const {},
+      pendingWeight: '40',
+      pendingReps: '10',
+      pendingExtra: const {
+        1: ['25', '12'],
+      },
+      savedAt: DateTime(2026, 1, 1),
+    );
+    final restored = WorkoutDraft.fromJson(withExtra.toJson());
+    expect(restored.pendingExtra, {
+      1: ['25', '12'],
+    });
+
+    // A draft written before supersets has no pending_extra key.
+    final old = _make().toJson();
+    expect(old.containsKey('pending_extra'), isFalse);
+    expect(WorkoutDraft.fromJson(old).pendingExtra, isEmpty);
+  });
 }

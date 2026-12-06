@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/superset_groups.dart';
 import '../../services/student_service.dart';
 import '../../services/active_workout_service.dart';
 import '../../services/workout_draft_service.dart';
@@ -50,6 +51,12 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   int _visitPos = 0;
   int _currentExerciseIndex = 0;
   int _currentSet = 1;
+  bool _draftRestored = false;
+  // Superset blocks: positions in _orderedExercises, consecutive exercises
+  // sharing a superset_group (a normal exercise is a block of one). Members of
+  // a block are always contiguous in _visitOrder and _currentExerciseIndex is
+  // always the block's first member.
+  late List<List<int>> _blocks;
   bool _isResting = false;
   bool _isPaused = false;
   bool _isCountingDown = true;
@@ -123,6 +130,18 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   final FocusNode _weightFocusNode = FocusNode();
   final TextEditingController _repsController = TextEditingController();
   final FocusNode _repsFocusNode = FocusNode();
+  // Inputs for superset members after the first (blocks have at most
+  // kMaxSupersetSize members, so two extra pairs cover every case).
+  final List<TextEditingController> _extraWeightCtrls = [
+    TextEditingController(),
+    TextEditingController(),
+  ];
+  final List<TextEditingController> _extraRepsCtrls = [
+    TextEditingController(),
+    TextEditingController(),
+  ];
+  final List<FocusNode> _extraWeightFocus = [FocusNode(), FocusNode()];
+  final List<FocusNode> _extraRepsFocus = [FocusNode(), FocusNode()];
   final Map<int, Map<int, double>> _recordedWeights = {}; // ex -> {set -> kg}
   final Map<int, Map<int, int>> _recordedReps = {}; // ex -> {set -> reps}
 
@@ -145,6 +164,10 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     _orderedExercises.sort(
         (a, b) => (a['order_index'] as int).compareTo(b['order_index'] as int));
     _visitOrder = List<int>.generate(_orderedExercises.length, (i) => i);
+    _blocks = foldGroupsToBlocks(
+      [for (final e in _orderedExercises) supersetGroupOf(e)],
+      maxSize: kMaxSupersetSize,
+    );
 
     _countdownController = AnimationController(
       duration: const Duration(milliseconds: 500),
@@ -158,6 +181,11 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     _repsController.addListener(() {
       if (mounted) setState(() {});
     });
+    for (final c in _extraRepsCtrls) {
+      c.addListener(() {
+        if (mounted) setState(() {});
+      });
+    }
 
     _startInitialCountdown();
 
@@ -177,6 +205,43 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     _restoreDraft();
   }
 
+  List<int> get _currentBlock => _blocks.firstWhere(
+        (b) => b.first == _currentExerciseIndex,
+        orElse: () => [_currentExerciseIndex],
+      );
+
+  bool get _hasNextBlock =>
+      _visitPos + _currentBlock.length < _visitOrder.length;
+
+  /// Series of a block: the first member's `sets` (same as the single
+  /// exercise when the block has one member).
+  int _blockTotalSets(List<int> block) =>
+      blockSets([for (final i in block) _orderedExercises[i]]);
+
+  /// Rest after each series of a block: the last member's `rest_seconds`.
+  int _blockRest(List<int> block) =>
+      blockRestSeconds([for (final i in block) _orderedExercises[i]]);
+
+  String _exerciseName(int exIdx) =>
+      ((_orderedExercises[exIdx]['exercises']
+          as Map<String, dynamic>?)?['name'] as String?) ??
+      'Ejercicio';
+
+  /// 1-based position of the current block and the number of blocks.
+  ({int pos, int total}) get _blockProgress {
+    var pos = 0;
+    var total = 0;
+    var i = 0;
+    while (i < _visitOrder.length) {
+      final b = _blocks.firstWhere((b) => b.first == _visitOrder[i],
+          orElse: () => [_visitOrder[i]]);
+      if (i == _visitPos) pos = total + 1;
+      total++;
+      i += b.length;
+    }
+    return (pos: pos == 0 ? _visitPos + 1 : pos, total: total);
+  }
+
   /// Restore an in-progress draft left behind when the OS killed the app
   /// mid-workout. Discards drafts that no longer match the routine (trainer
   /// edited it) or that are stale (> 24 h old).
@@ -191,6 +256,19 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       return;
     }
     if (!mounted) return;
+
+    // A trainer may have grouped exercises since the draft was saved: the
+    // saved visit order must still keep every superset together, with the
+    // saved position on a block's first member.
+    final draftOrder = draft.visitOrder.length == _orderedExercises.length
+        ? draft.visitOrder
+        : _visitOrder;
+    final draftPos = draft.visitPos.clamp(0, draftOrder.length - 1);
+    if (!visitOrderKeepsBlocks(draftOrder, _blocks) ||
+        !_blocks.any((b) => b.first == draftOrder[draftPos])) {
+      await _draftService.clear(_routineId, widget.dayNumber);
+      return;
+    }
 
     setState(() {
       _recordedWeights
@@ -210,6 +288,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       }
     });
 
+    _draftRestored = true;
+
     // Pre-fill the inputs: target/recorded value first, then whatever was
     // typed but not yet submitted when the app died.
     _updateWeightController();
@@ -218,6 +298,13 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     }
     if (draft.pendingReps.isNotEmpty) {
       _repsController.text = draft.pendingReps;
+    }
+    final block = _currentBlock;
+    for (var m = 1; m < block.length && m <= _extraWeightCtrls.length; m++) {
+      final extra = draft.pendingExtra[block[m]];
+      if (extra == null || extra.length < 2) continue;
+      if (extra[0].isNotEmpty) _extraWeightCtrls[m - 1].text = extra[0];
+      if (extra[1].isNotEmpty) _extraRepsCtrls[m - 1].text = extra[1];
     }
   }
 
@@ -237,17 +324,26 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     var currentSet = _currentSet;
     var pendingWeight = _weightController.text;
     var pendingReps = _repsController.text;
+    final pendingExtra = <int, List<String>>{};
     if (_isResting) {
-      final totalSets =
-          (_orderedExercises[_currentExerciseIndex]['sets'] as int?) ?? 3;
+      final block = _currentBlock;
+      final totalSets = _blockTotalSets(block);
       if (_currentSet < totalSets) {
         currentSet = _currentSet + 1;
-      } else if (_visitPos < _visitOrder.length - 1) {
-        visitPos = _visitPos + 1;
+      } else if (_hasNextBlock) {
+        visitPos = _visitPos + block.length;
         currentSet = 1;
       }
       pendingWeight = '';
       pendingReps = '';
+    } else {
+      final block = _currentBlock;
+      for (var m = 1; m < block.length && m <= _extraWeightCtrls.length; m++) {
+        pendingExtra[block[m]] = [
+          _extraWeightCtrls[m - 1].text,
+          _extraRepsCtrls[m - 1].text,
+        ];
+      }
     }
 
     unawaited(_draftService.save(WorkoutDraft(
@@ -262,6 +358,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       recordedReps: _recordedReps,
       pendingWeight: pendingWeight,
       pendingReps: pendingReps,
+      pendingExtra: pendingExtra,
       savedAt: DateTime.now(),
     )));
   }
@@ -348,6 +445,12 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     _weightFocusNode.dispose();
     _repsController.dispose();
     _repsFocusNode.dispose();
+    for (final c in [..._extraWeightCtrls, ..._extraRepsCtrls]) {
+      c.dispose();
+    }
+    for (final f in [..._extraWeightFocus, ..._extraRepsFocus]) {
+      f.dispose();
+    }
     NotificationService().cancelAll();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -370,13 +473,17 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
           _startTime ??= DateTime.now();
           _elapsedAnchor = DateTime.now();
         });
-        _updateWeightController();
+        // A restored draft already filled the inputs (incl. half-typed text);
+        // don't wipe them when the countdown ends.
+        if (!_draftRestored) _updateWeightController();
       }
     });
   }
 
-  String _getCurrentTargetReps() {
-    final currentExercise = _orderedExercises[_currentExerciseIndex];
+  String _getCurrentTargetReps() => _targetRepsFor(_currentExerciseIndex);
+
+  String _targetRepsFor(int exIdx) {
+    final currentExercise = _orderedExercises[exIdx];
     final targetRepsPattern =
         currentExercise['reps_target']?.toString() ?? '10';
 
@@ -405,6 +512,19 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     final recordedReps =
         _recordedReps[_currentExerciseIndex]?[_currentSet]?.toString();
     _repsController.text = recordedReps ?? '';
+
+    final block = _currentBlock;
+    for (var m = 1; m <= _extraWeightCtrls.length; m++) {
+      if (m < block.length) {
+        _extraWeightCtrls[m - 1].text =
+            _recordedWeights[block[m]]?[_currentSet]?.toString() ?? '';
+        _extraRepsCtrls[m - 1].text =
+            _recordedReps[block[m]]?[_currentSet]?.toString() ?? '';
+      } else {
+        _extraWeightCtrls[m - 1].text = '';
+        _extraRepsCtrls[m - 1].text = '';
+      }
+    }
   }
 
   void _playBeep() async {
@@ -426,8 +546,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   }
 
   void _startRest() {
-    final currentExercise = _orderedExercises[_currentExerciseIndex];
-    final restSeconds = (currentExercise['rest_seconds'] as int?) ?? 60;
+    final restSeconds = _blockRest(_currentBlock);
 
     _restDeadline = DateTime.now().add(Duration(seconds: restSeconds));
     _restPausedAt = null;
@@ -481,8 +600,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     _restDeadline = null;
     _restPausedAt = null;
 
-    final currentExercise = _orderedExercises[_currentExerciseIndex];
-    final totalSets = (currentExercise['sets'] as int?) ?? 3;
+    final block = _currentBlock;
+    final totalSets = _blockTotalSets(block);
     setState(() {
       _isResting = false;
 
@@ -490,8 +609,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
         _currentSet++;
       } else {
         _currentSet = 1;
-        if (_visitPos < _visitOrder.length - 1) {
-          _visitPos++;
+        if (_hasNextBlock) {
+          _visitPos += block.length;
           _currentExerciseIndex = _visitOrder[_visitPos];
         } else {
           _completeWorkout();
@@ -511,24 +630,47 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   }
 
   void _completeSet() {
-    final weight = double.tryParse(_weightController.text) ?? 0.0;
-    final reps = int.tryParse(_repsController.text) ?? 0;
+    final block = _currentBlock;
 
-    _justCompletedWeight = weight;
-    _justCompletedReps = reps;
+    // Superset: every member needs its reps before the series counts, so one
+    // exercise can't be logged without the other.
+    if (block.length > 1) {
+      for (var m = 0; m < block.length; m++) {
+        final r = m == 0 ? _repsController : _extraRepsCtrls[m - 1];
+        if ((int.tryParse(r.text.trim()) ?? 0) <= 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                  'Completá las repeticiones de los dos ejercicios para registrar la serie.'),
+            ),
+          );
+          return;
+        }
+      }
+    }
 
-    _recordedWeights.putIfAbsent(_currentExerciseIndex, () => {});
-    _recordedWeights[_currentExerciseIndex]![_currentSet] = weight;
-    _recordedReps.putIfAbsent(_currentExerciseIndex, () => {});
-    _recordedReps[_currentExerciseIndex]![_currentSet] = reps;
+    for (var m = 0; m < block.length; m++) {
+      final wc = m == 0 ? _weightController : _extraWeightCtrls[m - 1];
+      final rc = m == 0 ? _repsController : _extraRepsCtrls[m - 1];
+      final weight = double.tryParse(wc.text) ?? 0.0;
+      final reps = int.tryParse(rc.text) ?? 0;
+      if (m == 0) {
+        _justCompletedWeight = weight;
+        _justCompletedReps = reps;
+      }
+      final exIdx = block[m];
+      _recordedWeights.putIfAbsent(exIdx, () => {});
+      _recordedWeights[exIdx]![_currentSet] = weight;
+      _recordedReps.putIfAbsent(exIdx, () => {});
+      _recordedReps[exIdx]![_currentSet] = reps;
+    }
 
-    final currentExercise = _orderedExercises[_currentExerciseIndex];
-    final totalSets = (currentExercise['sets'] as int?) ?? 3;
+    final totalSets = _blockTotalSets(block);
 
     if (_currentSet < totalSets) {
       _startRest();
     } else {
-      if (_visitPos < _visitOrder.length - 1) {
+      if (_hasNextBlock) {
         _startRest();
       } else {
         _completeWorkout();
@@ -549,12 +691,17 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   }
 
   void _skipExercise() {
-    if (_visitPos >= _visitOrder.length - 1) return;
+    if (!_hasNextBlock) return;
     setState(() {
-      final skipped = _visitOrder.removeAt(_visitPos);
-      _visitOrder.add(skipped);
-      _recordedWeights.remove(skipped);
-      _recordedReps.remove(skipped);
+      // A superset is skipped as a unit: all its members go to the end, in
+      // order, so the block stays contiguous.
+      final blockLen = _currentBlock.length;
+      for (var k = 0; k < blockLen; k++) {
+        final skipped = _visitOrder.removeAt(_visitPos);
+        _visitOrder.add(skipped);
+        _recordedWeights.remove(skipped);
+        _recordedReps.remove(skipped);
+      }
       _currentExerciseIndex = _visitOrder[_visitPos];
       _currentSet = 1;
     });
@@ -744,6 +891,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   // ── Exercise logging view ──────────────────────────────────────────────────
 
   Widget _buildExerciseView() {
+    if (_currentBlock.length > 1) return _buildSupersetView();
     final exercise = _orderedExercises[_currentExerciseIndex];
     final exerciseData = exercise['exercises'] as Map<String, dynamic>? ?? const <String, dynamic>{};
     final name = exerciseData['name'] ?? 'Ejercicio';
@@ -933,7 +1081,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                       ),
                     ),
 
-                    if (_visitPos < _visitOrder.length - 1) ...[
+                    if (_hasNextBlock) ...[
                       const SizedBox(height: 8),
                       Center(
                         child: TextButton(
@@ -1007,6 +1155,347 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     );
   }
 
+  // ── Superset logging view ──────────────────────────────────────────────────
+
+  bool _repsMismatchFor(TextEditingController c, int exIdx) {
+    final entered = int.tryParse(c.text.trim());
+    if (entered == null) return false;
+    final t = _targetRepsFor(exIdx).trim();
+    if (t.contains('-')) {
+      final parts = t.split('-');
+      final lo = int.tryParse(parts.first.trim());
+      final hi = int.tryParse(parts.last.trim());
+      if (lo != null && hi != null) return entered < lo || entered > hi;
+    }
+    final tv = int.tryParse(t);
+    if (tv == null) return false;
+    return entered != tv;
+  }
+
+  /// Two (or three) exercises stacked: one "Completar serie" records the
+  /// current series of every member, then the shared rest starts.
+  Widget _buildSupersetView() {
+    final block = _currentBlock;
+    final totalSets = _blockTotalSets(block);
+    final progress = _blockProgress;
+    const letters = ['A', 'B', 'C'];
+
+    Widget member(int m) {
+      final exIdx = block[m];
+      final exercise = _orderedExercises[exIdx];
+      final exerciseData = exercise['exercises'] as Map<String, dynamic>? ??
+          const <String, dynamic>{};
+      final notes = exercise['comment'] as String?;
+      final exerciseId = exerciseData['id'] as String? ?? exIdx.toString();
+      final wc = m == 0 ? _weightController : _extraWeightCtrls[m - 1];
+      final rc = m == 0 ? _repsController : _extraRepsCtrls[m - 1];
+      final wf = m == 0 ? _weightFocusNode : _extraWeightFocus[m - 1];
+      final rf = m == 0 ? _repsFocusNode : _extraRepsFocus[m - 1];
+      return Container(
+        key: ValueKey('superset-member-$exIdx'),
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: RedesignColors.secundario300.withValues(alpha: 0.25),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: RedesignColors.actionPrimary
+                        .withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    letters[m.clamp(0, letters.length - 1)],
+                    style: const TextStyle(
+                      fontFamily: 'Metropolis',
+                      color: RedesignColors.actionPrimary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    exerciseData['name'] ?? 'Ejercicio',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Metropolis',
+                      color: RedesignColors.primario50,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _VerComoSeHace(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ExerciseDetailScreen(
+                    exerciseData: exercise,
+                    coachComment: notes,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _HistorialDePeso(
+              sessions: _recentSessions,
+              exIndexStr: exerciseId,
+              isLoading: _isLoadingHistory,
+              onGoToHistory: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const StudentWorkoutHistoryScreen(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _ValueBox(
+                    label: 'Peso (KG)',
+                    controller: wc,
+                    focusNode: wf,
+                    isInteger: false,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: _ValueBox(
+                    label: 'Reps',
+                    controller: rc,
+                    focusNode: rf,
+                    isInteger: true,
+                    hint: _targetRepsFor(exIdx),
+                  ),
+                ),
+              ],
+            ),
+            if (_repsMismatchFor(rc, exIdx)) ...[
+              const SizedBox(height: 12),
+              const _WarningBanner(
+                text:
+                    'Ojo, estás colocando otras repeticiones de las indicadas.',
+              ),
+            ],
+            if (notes != null && notes.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _CoachNote(text: notes),
+            ],
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: RedesignColors.background,
+      extendBody: true,
+      bottomNavigationBar: _sessionNav(),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 22, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _CircleIconButton(
+                    icon: Icons.close_rounded,
+                    onTap: _showExitDialog,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Superserie ${progress.pos} de ${progress.total}',
+                          style: const TextStyle(
+                            fontFamily: 'Metropolis',
+                            color: RedesignColors.primario400,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Text(
+                          block.map(_exerciseName).join(' + '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'Metropolis',
+                            color: RedesignColors.primario50,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '$_currentSet/$totalSets',
+                        style: const TextStyle(
+                          fontFamily: 'Metropolis',
+                          color: RedesignColors.primario50,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          height: 1.0,
+                        ),
+                      ),
+                      const Text(
+                        'serie',
+                        style: TextStyle(
+                          fontFamily: 'Metropolis',
+                          color: RedesignColors.primario400,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 8, 22, 130),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var m = 0; m < block.length; m++) member(m),
+                    ElevatedButton(
+                      onPressed: _isPaused ? null : _completeSet,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: RedesignColors.actionPrimary,
+                        foregroundColor: RedesignColors.onActionPrimary,
+                        minimumSize: const Size(double.infinity, 54),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30)),
+                      ),
+                      child: const Text(
+                        'Completar serie',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: 'Metropolis',
+                        ),
+                      ),
+                    ),
+                    if (_hasNextBlock) ...[
+                      const SizedBox(height: 8),
+                      Center(
+                        child: TextButton(
+                          onPressed: _isPaused ? null : _confirmSkipExercise,
+                          child: const Text(
+                            'Saltar superserie (máquina ocupada)',
+                            style: TextStyle(
+                              color: RedesignColors.primario400,
+                              fontFamily: 'Metropolis',
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Series de hoy',
+                      style: TextStyle(
+                        fontFamily: 'Metropolis',
+                        color: RedesignColors.primario50,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final exIdx in block) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _exerciseName(exIdx),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'Metropolis',
+                                color: RedesignColors.secundario300,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if ((_recordedWeights[exIdx] ?? const {}).isNotEmpty)
+                            GestureDetector(
+                              onTap: () => _showEditSeriesModal(
+                                  _exerciseName(exIdx),
+                                  exIdx: exIdx),
+                              child: const Text(
+                                'Editar',
+                                style: TextStyle(
+                                  fontFamily: 'Metropolis',
+                                  color: RedesignColors.secundario300,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if ((_recordedWeights[exIdx] ?? const {}).isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            'Todavía no registraste series hoy.',
+                            style: TextStyle(
+                              fontFamily: 'Metropolis',
+                              color: RedesignColors.primario400,
+                              fontSize: 14,
+                            ),
+                          ),
+                        )
+                      else
+                        for (final k in ((_recordedWeights[exIdx] ??
+                                    const <int, double>{})
+                                .keys
+                                .toList()
+                              ..sort()))
+                          _SerieHoyRow(
+                            setNumber: k,
+                            weight: _recordedWeights[exIdx]![k],
+                            reps: _recordedReps[exIdx]?[k],
+                          ),
+                      const SizedBox(height: 8),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   bool _repsMismatch() {
     final entered = int.tryParse(_repsController.text.trim());
     if (entered == null) return false;
@@ -1025,24 +1514,24 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   // ── Rest view ──────────────────────────────────────────────────────────────
 
   Widget _buildRestView() {
-    final currentExercise = _orderedExercises[_currentExerciseIndex];
-    final totalRest = (currentExercise['rest_seconds'] as int?) ?? 60;
+    final block = _currentBlock;
+    final totalRest = _blockRest(block);
     final progress = totalRest > 0 ? _restSecondsRemaining / totalRest : 0.0;
-    final totalSets = (currentExercise['sets'] as int?) ?? 3;
+    final totalSets = _blockTotalSets(block);
 
-    final exerciseData = currentExercise['exercises'] as Map<String, dynamic>? ?? const <String, dynamic>{};
-    final currentName = exerciseData['name'] ?? 'Ejercicio';
+    final currentName = block.map(_exerciseName).join(' + ');
 
     String nextTitle;
     String? nextSub;
     if (_currentSet < totalSets) {
       nextTitle = currentName;
       nextSub = 'Serie ${_currentSet + 1} de $totalSets';
-    } else if (_visitPos < _visitOrder.length - 1) {
-      final nextExercise = _orderedExercises[_visitOrder[_visitPos + 1]];
-      final nextData = nextExercise['exercises'] as Map<String, dynamic>? ?? const <String, dynamic>{};
-      final nextSets = (nextExercise['sets'] as int?) ?? 3;
-      nextTitle = nextData['name'] ?? 'Siguiente ejercicio';
+    } else if (_hasNextBlock) {
+      final nextBlock = _blocks.firstWhere(
+          (b) => b.first == _visitOrder[_visitPos + block.length],
+          orElse: () => [_visitOrder[_visitPos + block.length]]);
+      final nextSets = _blockTotalSets(nextBlock);
+      nextTitle = nextBlock.map(_exerciseName).join(' + ');
       nextSub = 'Serie 1 de $nextSets';
     } else {
       nextTitle = '¡Último esfuerzo!';
@@ -1162,8 +1651,67 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                     ),
                     const SizedBox(height: 28),
 
+                    // Superset: one line per member for the series just logged.
+                    if (block.length > 1) ...[
+                      const Text(
+                        'Serie terminada con:',
+                        style: TextStyle(
+                          fontFamily: 'Metropolis',
+                          color: RedesignColors.primario300,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: RedesignColors.secundario900,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Column(
+                          children: [
+                            for (final exIdx in block)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _exerciseName(exIdx),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontFamily: 'Metropolis',
+                                          color: RedesignColors.primario300,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      '${_fmtKg(_recordedWeights[exIdx]?[_currentSet] ?? 0)} kg x ${_recordedReps[exIdx]?[_currentSet] ?? 0}',
+                                      style: const TextStyle(
+                                        fontFamily: 'Metropolis',
+                                        color: RedesignColors.primario50,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
                     // Serie terminada con
-                    if (_justCompletedWeight != null &&
+                    if (block.length == 1 &&
+                        _justCompletedWeight != null &&
                         _justCompletedReps != null) ...[
                       const Text(
                         'Serie terminada con:',
@@ -1398,15 +1946,38 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
 
   void _showExitDialog() {
     if (!_isPaused) _togglePause(); // Pause while showing dialog
-    final exercise = _orderedExercises[_currentExerciseIndex];
-    final totalSets = (exercise['sets'] as int?) ?? 3;
-    final todayW = _recordedWeights[_currentExerciseIndex] ?? const {};
-    final todayR = _recordedReps[_currentExerciseIndex] ?? const {};
-    final doneKeys = todayW.keys.toList()..sort();
-    final pending = <int>[
-      for (var s = 1; s <= totalSets; s++)
-        if (!todayW.containsKey(s)) s
+    final block = _currentBlock;
+    final multi = block.length > 1;
+    final blockTotal = _blockTotalSets(block);
+    // Per member: done series and pending series numbers. A normal exercise is
+    // a block of one, so the dialog reads exactly as before.
+    final members = <({
+      String prefix,
+      Map<int, double> w,
+      Map<int, int> r,
+      List<int> doneKeys,
+      List<int> pending,
+    })>[
+      for (final exIdx in block)
+        (
+          prefix: multi ? '${_exerciseName(exIdx)} · ' : '',
+          w: _recordedWeights[exIdx] ?? const {},
+          r: _recordedReps[exIdx] ?? const {},
+          doneKeys: (_recordedWeights[exIdx] ?? const <int, double>{})
+              .keys
+              .toList()
+            ..sort(),
+          pending: [
+            for (var s = 1; s <= blockTotal; s++)
+              if (!(_recordedWeights[exIdx] ?? const <int, double>{})
+                  .containsKey(s))
+                s
+          ],
+        ),
     ];
+    final totalSets = blockTotal * block.length;
+    final pendingCount =
+        members.fold<int>(0, (sum, m) => sum + m.pending.length);
 
     showDialog(
       context: context,
@@ -1447,7 +2018,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Te faltan ${pending.length}/$totalSets series',
+                  'Te faltan $pendingCount/$totalSets series',
                   style: const TextStyle(
                     fontFamily: 'Metropolis',
                     color: RedesignColors.secundario300,
@@ -1466,24 +2037,25 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                   ),
                 ),
                 const SizedBox(height: 18),
-                for (final k in doneKeys) ...[
-                  _ExitSerieRow(
-                    label: 'Serie $k',
-                    value:
-                        '${_fmtKg(todayW[k])} kg x ${todayR[k] ?? '-'}',
-                    highlight: true,
-                  ),
-                  const Divider(
-                      height: 14, color: RedesignColors.primario700),
+                for (final m in members) ...[
+                  for (final k in m.doneKeys) ...[
+                    _ExitSerieRow(
+                      label: '${m.prefix}Serie $k',
+                      value: '${_fmtKg(m.w[k])} kg x ${m.r[k] ?? '-'}',
+                      highlight: true,
+                    ),
+                    const Divider(
+                        height: 14, color: RedesignColors.primario700),
+                  ],
+                  if (m.pending.isNotEmpty)
+                    _ExitSerieRow(
+                      label: m.pending.length == 1
+                          ? '${m.prefix}Serie ${m.pending.first}'
+                          : '${m.prefix}Series ${m.pending.map((e) => e).join(' y ')}',
+                      value: 'Pendientes',
+                      highlight: false,
+                    ),
                 ],
-                if (pending.isNotEmpty)
-                  _ExitSerieRow(
-                    label: pending.length == 1
-                        ? 'Serie ${pending.first}'
-                        : 'Series ${pending.map((e) => e).join(' y ')}',
-                    value: 'Pendientes',
-                    highlight: false,
-                  ),
                 const SizedBox(height: 22),
                 ElevatedButton(
                   onPressed: () async {
@@ -1599,8 +2171,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
 
   // ── Editar series modal ────────────────────────────────────────────────────
 
-  void _showEditSeriesModal(String exerciseName) {
-    final ex = _currentExerciseIndex;
+  void _showEditSeriesModal(String exerciseName, {int? exIdx}) {
+    final ex = exIdx ?? _currentExerciseIndex;
     final w = _recordedWeights[ex] ?? const {};
     final r = _recordedReps[ex] ?? const {};
     final keys = w.keys.toList()..sort();

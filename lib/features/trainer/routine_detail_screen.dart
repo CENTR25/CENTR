@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/theme_redesign.dart';
 import '../../../core/utils/planning.dart';
+import '../../../core/utils/superset_groups.dart';
 import '../../../core/utils/string_utils.dart';
 import '../../../models/exercise_model.dart';
 import '../../../services/exercise_media_service.dart';
@@ -275,28 +276,78 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
                                 onAddTap: () =>
                                     _showAddExercise(context, _currentDay),
                               )
-                            : ReorderableListView.builder(
-                                padding: const EdgeInsets.fromLTRB(
-                                    16, 8, 16, 100),
-                                itemCount: dayExercises.length,
-                                // ignore: deprecated_member_use
-                                onReorder: (oldIndex, newIndex) =>
-                                    _onReorder(
-                                        dayExercises, oldIndex, newIndex),
-                                itemBuilder: (context, index) {
-                                  final exercise = dayExercises[index];
-                                  return _ExerciseCard(
-                                    key: ValueKey(exercise['id']),
-                                    exercise: exercise,
-                                    onDelete: () =>
-                                        _deleteExercise(exercise['id']),
-                                    onEdit: () =>
-                                        _showEditExercise(exercise),
-                                    onDuplicate: () =>
-                                        _duplicateExercise(exercise),
-                                  );
-                                },
-                              ),
+                            : Builder(builder: (context) {
+                                // Consecutive rows sharing a superset_group
+                                // form one block; blocks are the reorderable
+                                // unit so a pair always moves together.
+                                final blocks =
+                                    foldExerciseBlocks(dayExercises);
+                                return ReorderableListView.builder(
+                                  padding: const EdgeInsets.fromLTRB(
+                                      16, 8, 16, 100),
+                                  itemCount: blocks.length,
+                                  // ignore: deprecated_member_use
+                                  onReorder: (oldIndex, newIndex) =>
+                                      _onReorder(
+                                          dayExercises, oldIndex, newIndex),
+                                  itemBuilder: (context, index) {
+                                    final block = blocks[index];
+                                    Widget cardFor(
+                                        Map<String, dynamic> exercise) {
+                                      final flat =
+                                          dayExercises.indexOf(exercise);
+                                      final inGroup = block.length > 1;
+                                      return _ExerciseCard(
+                                        key: ValueKey(exercise['id']),
+                                        exercise: exercise,
+                                        onDelete: () => _deleteExercise(
+                                          exercise['id'],
+                                          groupFix: Map.of(ungroupChanges(
+                                              dayExercises, flat))
+                                            ..remove(exercise['id'].toString()),
+                                        ),
+                                        onEdit: () => _showEditExercise(
+                                          exercise,
+                                          groupMates: [
+                                            for (final m in block)
+                                              if (m['id'] != exercise['id'])
+                                                m,
+                                          ],
+                                        ),
+                                        onDuplicate: () =>
+                                            _duplicateExercise(exercise),
+                                        onGroupWithNext: !inGroup &&
+                                                canGroupWithNext(
+                                                    dayExercises, flat)
+                                            ? () => _applyGroupChanges(
+                                                groupWithNextChanges(
+                                                    dayExercises, flat))
+                                            : null,
+                                        onUngroup: inGroup
+                                            ? () => _applyGroupChanges(
+                                                ungroupChanges(
+                                                    dayExercises, flat))
+                                            : null,
+                                      );
+                                    }
+
+                                    if (block.length == 1) {
+                                      return KeyedSubtree(
+                                        key: ValueKey(
+                                            'block-${block.first['id']}'),
+                                        child: cardFor(block.first),
+                                      );
+                                    }
+                                    return _SupersetBracket(
+                                      key: ValueKey(
+                                          'block-${block.first['id']}'),
+                                      children: [
+                                        for (final m in block) cardFor(m),
+                                      ],
+                                    );
+                                  },
+                                );
+                              }),
                       ),
                     ],
                   ),
@@ -423,6 +474,28 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
     );
   }
 
+  /// Persist group token changes (`id -> token`, null = ungroup).
+  Future<void> _applyGroupChanges(Map<String, String?> changes) async {
+    if (changes.isEmpty) return;
+    try {
+      final service = ref.read(trainerServiceProvider);
+      for (final e in changes.entries) {
+        await service.updateRoutineExercise(e.key, {'superset_group': e.value});
+      }
+      ref.invalidate(routineDetailProvider(widget.routineId));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al actualizar la superserie: $e'),
+            backgroundColor: RedesignColors.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  /// [oldIndex]/[newIndex] are BLOCK positions (a superset moves as a unit).
   void _onReorder(
     List<Map<String, dynamic>> exercises,
     int oldIndex,
@@ -432,8 +505,10 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
       newIndex -= 1;
     }
 
-    final item = exercises.removeAt(oldIndex);
-    exercises.insert(newIndex, item);
+    final reordered = moveBlock(exercises, oldIndex, newIndex);
+    exercises
+      ..clear()
+      ..addAll(reordered);
 
     try {
       final service = ref.read(trainerServiceProvider);
@@ -470,7 +545,10 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
     if (mounted) setState(() => _defaultRest = seconds);
   }
 
-  void _showEditExercise(Map<String, dynamic> exercise) {
+  void _showEditExercise(
+    Map<String, dynamic> exercise, {
+    List<Map<String, dynamic>> groupMates = const [],
+  }) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -479,6 +557,7 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
         routineId: widget.routineId,
         dayNumber: exercise['day_number'],
         existingExercise: exercise,
+        groupMates: groupMates,
         defaultRest: _defaultRest,
         onDefaultRestSaved: _onDefaultRestSaved,
       ),
@@ -520,7 +599,11 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
     );
   }
 
-  Future<void> _deleteExercise(String exerciseId) async {
+  /// [groupFix] ungroups what the deletion would leave as a lone member.
+  Future<void> _deleteExercise(
+    String exerciseId, {
+    Map<String, String?> groupFix = const {},
+  }) async {
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -560,6 +643,10 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
       try {
         final service = ref.read(trainerServiceProvider);
         await service.removeExerciseFromRoutine(exerciseId);
+        for (final e in groupFix.entries) {
+          await service.updateRoutineExercise(
+              e.key, {'superset_group': e.value});
+        }
         ref.invalidate(routineDetailProvider(widget.routineId));
         if (mounted) {
           scaffoldMessenger.showSnackBar(
@@ -861,6 +948,53 @@ class _InfoChip extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
+// _SupersetBracket — frames the cards of one superset with a SUPERSERIE tag
+// ---------------------------------------------------------------------------
+class _SupersetBracket extends StatelessWidget {
+  final List<Widget> children;
+
+  const _SupersetBracket({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(10, 8, 0, 0),
+      decoration: const BoxDecoration(
+        border: Border(
+          left: BorderSide(color: RedesignColors.actionPrimary, width: 3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.link_rounded,
+                    size: 14, color: RedesignColors.actionPrimary),
+                const SizedBox(width: 4),
+                Text(
+                  'SUPERSERIE',
+                  style: RedesignType.label.copyWith(
+                    color: RedesignColors.actionPrimary,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // _ExerciseCard
 // ---------------------------------------------------------------------------
 class _ExerciseCard extends StatelessWidget {
@@ -868,6 +1002,10 @@ class _ExerciseCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onEdit;
   final VoidCallback onDuplicate;
+  /// Null when this exercise can't be grouped with the next one.
+  final VoidCallback? onGroupWithNext;
+  /// Non-null only for superset members.
+  final VoidCallback? onUngroup;
 
   const _ExerciseCard({
     super.key,
@@ -875,6 +1013,8 @@ class _ExerciseCard extends StatelessWidget {
     required this.onDelete,
     required this.onEdit,
     required this.onDuplicate,
+    this.onGroupWithNext,
+    this.onUngroup,
   });
 
   @override
@@ -979,8 +1119,40 @@ class _ExerciseCard extends StatelessWidget {
                       if (value == 'edit') onEdit();
                       if (value == 'duplicate') onDuplicate();
                       if (value == 'delete') onDelete();
+                      if (value == 'group') onGroupWithNext?.call();
+                      if (value == 'ungroup') onUngroup?.call();
                     },
                     itemBuilder: (_) => [
+                      if (onGroupWithNext != null)
+                        PopupMenuItem(
+                          value: 'group',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.link_rounded,
+                                  color: RedesignColors.actionPrimary,
+                                  size: 18),
+                              const SizedBox(width: 8),
+                              Text('Superserie con el siguiente',
+                                  style: RedesignType.bodySm.copyWith(
+                                      color: RedesignColors.primario50)),
+                            ],
+                          ),
+                        ),
+                      if (onUngroup != null)
+                        PopupMenuItem(
+                          value: 'ungroup',
+                          child: Row(
+                            children: [
+                              const Icon(Icons.link_off_rounded,
+                                  color: RedesignColors.actionPrimary,
+                                  size: 18),
+                              const SizedBox(width: 8),
+                              Text('Quitar de superserie',
+                                  style: RedesignType.bodySm.copyWith(
+                                      color: RedesignColors.primario50)),
+                            ],
+                          ),
+                        ),
                       PopupMenuItem(
                         value: 'edit',
                         child: Row(
@@ -1766,6 +1938,9 @@ class _AddExerciseSheet extends ConsumerStatefulWidget {
   final String routineId;
   final int dayNumber;
   final Map<String, dynamic>? existingExercise;
+  /// Other members of the edited exercise's superset (empty if none). Sets and
+  /// rest are group-level, so saving propagates them to these rows.
+  final List<Map<String, dynamic>> groupMates;
   final int defaultRest;
   /// Called after "Usar como predeterminado" succeeds so the parent screen
   /// uses the new default for the next sheet it opens.
@@ -1775,6 +1950,7 @@ class _AddExerciseSheet extends ConsumerStatefulWidget {
     required this.routineId,
     required this.dayNumber,
     this.existingExercise,
+    this.groupMates = const [],
     this.defaultRest = 60,
     this.onDefaultRestSaved,
   });
@@ -2300,6 +2476,15 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
           // the field briefly existed so it stops prefilling student inputs.
           'weight_target': null,
         });
+        // Superset: series and rest are shared by every member.
+        for (final mate in widget.groupMates) {
+          await service.updateRoutineExercise(mate['id'], {
+            'sets': _sets,
+            'rest_seconds': _rest,
+            'reps_target': resizeRepsTarget(
+                mate['reps_target']?.toString() ?? '10-12', _sets),
+          });
+        }
       } else {
         await service.addExerciseToRoutine(
           routineId: widget.routineId,

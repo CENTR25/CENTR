@@ -1,0 +1,242 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+// ignore: depend_on_referenced_packages
+import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:north_star/features/student/workout_session_screen.dart';
+import 'package:north_star/services/active_workout_service.dart';
+import 'package:north_star/services/student_service.dart';
+import 'package:north_star/services/workout_draft_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// No-op platform so NotificationService's plugin calls resolve to null.
+class _FakeNotificationsPlatform extends FlutterLocalNotificationsPlatform {
+  @override
+  Future<void> cancelAll() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      Future<void>.value();
+}
+
+class _NoopActiveWorkout extends ActiveWorkoutNotifier {
+  @override
+  Future<void> start(ActiveWorkout workout) async {}
+
+  @override
+  Future<void> finish() async {}
+}
+
+class _FakeStudentService implements StudentService {
+  final List<Map<String, dynamic>> saved = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> getRecentWorkoutSessions(
+    dynamic routineId, {
+    int limit = 4,
+  }) async =>
+      [];
+
+  @override
+  Future<void> saveWorkoutSession(Map<String, dynamic> logData) async {
+    saved.add(logData);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+Map<String, dynamic> _ex(String id, int order, String name,
+        {String? group, int sets = 2, int rest = 30, String reps = '10'}) =>
+    {
+      'id': 're-$id',
+      'order_index': order,
+      'sets': sets,
+      'reps_target': reps,
+      'rest_seconds': rest,
+      'superset_group': group,
+      'exercises': {'id': id, 'name': name},
+    };
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterLocalNotificationsPlatform.instance = _FakeNotificationsPlatform();
+    // iOS resolves to our fake platform (no iOS plugin) so calls no-op.
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    // Swallow plugin channels (audio, notifications) that don't exist in tests.
+    TestWidgetsFlutterBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('xyz.luan/audioplayers'),
+            (call) async => null);
+  });
+
+  Future<_FakeStudentService> pumpScreen(
+      WidgetTester tester, List<Map<String, dynamic>> exercises) async {
+    final fake = _FakeStudentService();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        studentServiceProvider.overrideWithValue(fake),
+        activeWorkoutProvider.overrideWith((ref) => _NoopActiveWorkout()),
+      ],
+      child: MaterialApp(
+        home: WorkoutSessionScreen(
+          routine: const {'id': 'routine-1', 'name': 'R'},
+          exercises: exercises,
+          dayNumber: 1,
+        ),
+      ),
+    ));
+    // 3-2-1 countdown.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 200));
+    return fake;
+  }
+
+  testWidgets('superset shows both exercises and one button logs both',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final fake = await pumpScreen(tester, [
+      _ex('a', 0, 'Press banca', group: 'A'),
+      _ex('b', 1, 'Aperturas', group: 'A', rest: 45),
+      _ex('c', 2, 'Sentadilla'),
+    ]);
+
+    expect(find.text('Superserie 1 de 2'), findsOneWidget);
+    expect(find.text('Press banca'), findsWidgets);
+    expect(find.text('Aperturas'), findsWidgets);
+    expect(find.text('Completar serie'), findsOneWidget);
+
+    // Reps are required for both members.
+    final fields = find.byType(TextField);
+    expect(fields, findsNWidgets(4));
+    await tester.enterText(fields.at(0), '50');
+    await tester.enterText(fields.at(1), '10');
+    await tester.tap(find.text('Completar serie'));
+    await tester.pump();
+    expect(find.text('Descanso'), findsNothing);
+    expect(find.textContaining('Completá las repeticiones'), findsOneWidget);
+
+    await tester.enterText(fields.at(2), '20');
+    await tester.enterText(fields.at(3), '12');
+    await tester.tap(find.text('Completar serie'));
+    await tester.pump();
+    expect(find.text('Descanso'), findsOneWidget);
+    expect(find.text('50 kg x 10'), findsOneWidget);
+    expect(find.text('20 kg x 12'), findsOneWidget);
+    expect(fake.saved, isEmpty);
+
+    // Skip rest -> set 2 of the same block.
+    await tester.tap(find.text('Saltar descanso'));
+    await tester.pump();
+    expect(find.text('2/2'), findsOneWidget);
+    expect(find.text('Superserie 1 de 2'), findsOneWidget);
+
+    // Finish set 2, then the next block (single exercise) appears.
+    final f2 = find.byType(TextField);
+    await tester.enterText(f2.at(0), '52');
+    await tester.enterText(f2.at(1), '9');
+    await tester.enterText(f2.at(2), '22');
+    await tester.enterText(f2.at(3), '11');
+    await tester.tap(find.text('Completar serie'));
+    await tester.pump();
+    await tester.tap(find.text('Saltar descanso'));
+    await tester.pump();
+    expect(find.text('Sentadilla'), findsWidgets);
+    expect(find.text('Comenzar descanso'), findsOneWidget);
+
+    // Complete the last exercise (2 sets) -> session saved keyed by exercise id.
+    for (var s = 0; s < 2; s++) {
+      await tester.enterText(find.byType(TextField).at(0), '80');
+      await tester.enterText(find.byType(TextField).at(1), '8');
+      await tester.tap(find.text('Comenzar descanso'));
+      await tester.pump();
+      if (s == 0) {
+        await tester.tap(find.text('Saltar descanso'));
+        await tester.pump();
+      }
+    }
+    await tester.pump();
+    expect(fake.saved, hasLength(1));
+    final saved = fake.saved.single;
+    expect(saved['sets_completed'], 6);
+    final sl = saved['set_logs'] as Map;
+    expect(sl.keys.toSet(), {'a', 'b', 'c'});
+    expect((sl['a'] as Map)['1'], 50.0);
+    expect((sl['b'] as Map)['2'], 22.0);
+    expect(((saved['reps_logs'] as Map)['b'] as Map)['1'], 12);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('routine without supersets keeps the single-exercise view',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await pumpScreen(tester, [
+      _ex('a', 0, 'Press banca'),
+      _ex('b', 1, 'Aperturas'),
+    ]);
+    expect(find.text('Ejercicio 1 de 2'), findsOneWidget);
+    expect(find.text('Comenzar descanso'), findsOneWidget);
+    expect(find.text('Completar serie'), findsNothing);
+    expect(find.byType(TextField), findsNWidgets(2));
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('draft resume restores paired inputs and set number',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.runAsync(() => WorkoutDraftService().save(WorkoutDraft(
+          routineId: 'routine-1',
+          dayNumber: 1,
+          startedAt: null,
+          exerciseCount: 2,
+          visitOrder: const [0, 1],
+          visitPos: 0,
+          currentSet: 2,
+          recordedWeights: const {
+            0: {1: 50.0},
+            1: {1: 20.0},
+          },
+          recordedReps: const {
+            0: {1: 10},
+            1: {1: 12},
+          },
+          pendingWeight: '52',
+          pendingReps: '9',
+          pendingExtra: const {
+            1: ['22', '11'],
+          },
+          savedAt: DateTime.now(),
+        )));
+
+    await pumpScreen(tester, [
+      _ex('a', 0, 'Press banca', group: 'A'),
+      _ex('b', 1, 'Aperturas', group: 'A'),
+    ]);
+    await tester.runAsync(() => Future<void>.delayed(
+        const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    expect(find.text('2/2'), findsOneWidget);
+    final fields = find.byType(TextField);
+    String textAt(int i) =>
+        tester.widget<TextField>(fields.at(i)).controller!.text;
+    expect([textAt(0), textAt(1), textAt(2), textAt(3)],
+        ['52', '9', '22', '11']);
+    debugDefaultTargetPlatformOverride = null;
+  });
+}

@@ -13,14 +13,17 @@ class StorageService {
   static const String _bucketName = 'exercise-media';
 
   /// Upload exercise video from raw bytes (web-safe). Keeps the gallery file's
-  /// extension so iOS .mov picks keep a playable content type.
+  /// extension so iOS .mov picks keep a playable content type. Timestamped
+  /// name: trainers overlaying the same global exercise must never share (and
+  /// overwrite) one object.
   /// Returns the public URL of the uploaded video.
   Future<String> uploadExerciseVideoBytes(
     Uint8List bytes,
     String extension,
     String exerciseId,
   ) async {
-    final path = 'videos/$exerciseId.$extension';
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final path = 'videos/${exerciseId}_$timestamp.$extension';
 
     await _client.storage.from(_bucketName).uploadBinary(
           path,

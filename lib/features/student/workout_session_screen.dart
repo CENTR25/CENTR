@@ -652,7 +652,9 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     for (var m = 0; m < block.length; m++) {
       final wc = m == 0 ? _weightController : _extraWeightCtrls[m - 1];
       final rc = m == 0 ? _repsController : _extraRepsCtrls[m - 1];
-      final weight = double.tryParse(wc.text) ?? 0.0;
+      // Spanish keyboards type a decimal comma ("52,5").
+      final weight =
+          double.tryParse(wc.text.trim().replaceAll(',', '.')) ?? 0.0;
       final reps = int.tryParse(rc.text) ?? 0;
       if (m == 0) {
         _justCompletedWeight = weight;

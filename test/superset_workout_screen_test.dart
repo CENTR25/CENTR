@@ -142,7 +142,8 @@ void main() {
 
     // Finish set 2, then the next block (single exercise) appears.
     final f2 = find.byType(TextField);
-    await tester.enterText(f2.at(0), '52');
+    // Decimal comma, as Spanish keyboards type it.
+    await tester.enterText(f2.at(0), '52,5');
     await tester.enterText(f2.at(1), '9');
     await tester.enterText(f2.at(2), '22');
     await tester.enterText(f2.at(3), '11');
@@ -171,6 +172,7 @@ void main() {
     final sl = saved['set_logs'] as Map;
     expect(sl.keys.toSet(), {'a', 'b', 'c'});
     expect((sl['a'] as Map)['1'], 50.0);
+    expect((sl['a'] as Map)['2'], 52.5);
     expect((sl['b'] as Map)['2'], 22.0);
     expect(((saved['reps_logs'] as Map)['b'] as Map)['1'], 12);
     debugDefaultTargetPlatformOverride = null;

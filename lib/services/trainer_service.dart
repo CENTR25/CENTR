@@ -1062,13 +1062,19 @@ class TrainerService {
 
   /// Every dated planning block (end_date set) of this trainer's students,
   /// with the student name, + the sessions needed to compute completion.
-  Future<Map<String, List<Map<String, dynamic>>>> getTrainerPlannings() async {
-    final trainerId = await _getTrainerId();
-    if (trainerId == null) return {'blocks': [], 'sessions': []};
-    final blocks = _withReviewNote(await _client
+  /// [allTrainers]: admin overview across every trainer (RLS only lets
+  /// admins read other trainers' blocks).
+  Future<Map<String, List<Map<String, dynamic>>>> getTrainerPlannings(
+      {bool allTrainers = false}) async {
+    var query = _client
         .from('athlete_routines')
-        .select('$_planningSelect, athletes!inner(name, trainer_id)')
-        .eq('athletes.trainer_id', trainerId)
+        .select('$_planningSelect, athletes!inner(name, trainer_id)');
+    if (!allTrainers) {
+      final trainerId = await _getTrainerId();
+      if (trainerId == null) return {'blocks': [], 'sessions': []};
+      query = query.eq('athletes.trainer_id', trainerId);
+    }
+    final blocks = _withReviewNote(await query
         .not('end_date', 'is', null)
         .order('end_date', ascending: true));
     if (blocks.isEmpty) return {'blocks': blocks, 'sessions': []};
@@ -2658,9 +2664,12 @@ final athletePlanningsProvider = FutureProvider.autoDispose.family<
   return ref.watch(trainerServiceProvider).getAthletePlannings(athleteId);
 });
 
-final trainerPlanningsProvider =
-    FutureProvider.autoDispose<Map<String, List<Map<String, dynamic>>>>((ref) {
-  return ref.watch(trainerServiceProvider).getTrainerPlannings();
+/// Arg: allTrainers (true = admin overview of every trainer's blocks).
+final trainerPlanningsProvider = FutureProvider.autoDispose
+    .family<Map<String, List<Map<String, dynamic>>>, bool>((ref, allTrainers) {
+  return ref
+      .watch(trainerServiceProvider)
+      .getTrainerPlannings(allTrainers: allTrainers);
 });
 
 final myRoutinesProvider = FutureProvider<List<Map<String, dynamic>>>((

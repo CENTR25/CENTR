@@ -10,11 +10,14 @@ import 'student_planning_screen.dart';
 /// progress (soonest to end first), what's coming, what was reviewed — plus
 /// how long the blocks being built are (e.g. "8 semanas ×5").
 class TrainerPlanningsScreen extends ConsumerWidget {
-  const TrainerPlanningsScreen({super.key});
+  const TrainerPlanningsScreen({super.key, this.allTrainers = false});
+
+  /// Admin overview: every trainer's blocks instead of only the caller's.
+  final bool allTrainers;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(trainerPlanningsProvider);
+    final async = ref.watch(trainerPlanningsProvider(allTrainers));
     return Theme(
       data: RedesignTheme.theme,
       child: Scaffold(
@@ -61,7 +64,7 @@ class TrainerPlanningsScreen extends ConsumerWidget {
 
             return RefreshIndicator(
               onRefresh: () async =>
-                  ref.refresh(trainerPlanningsProvider.future),
+                  ref.refresh(trainerPlanningsProvider(allTrainers).future),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
                 children: [

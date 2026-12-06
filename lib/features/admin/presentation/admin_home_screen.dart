@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_redesign.dart';
 import '../../../services/admin_service.dart';
+import '../../../services/app_settings_service.dart';
+import '../../trainer/trainer_plannings_screen.dart';
 import '../../../services/auth_service.dart';
 import '../../shared/redesign_toast.dart';
 import '../widgets/admin_broadcast_sheet.dart';
@@ -142,6 +144,23 @@ class AdminHomeView extends ConsumerWidget {
                               asAdmin: true)),
                     ),
                   ),
+                  // Planificaciones is still in development: only allow-listed
+                  // emails (app_settings.plannings_allowed_emails) see it.
+                  if (ref.watch(canSeePlanningsProvider).valueOrNull ??
+                      false) ...[
+                    const SizedBox(height: 12),
+                    AdminSettingsTile(
+                      icon: Icons.event_note_rounded,
+                      title: 'Planificaciones',
+                      subtitle: 'Bloques de todos los entrenadores',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const TrainerPlanningsScreen(
+                                allTrainers: true)),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 28),
                   const AdminSectionLabel('Pendientes'),
                   const SizedBox(height: 12),

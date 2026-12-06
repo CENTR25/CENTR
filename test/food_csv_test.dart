@@ -104,4 +104,24 @@ void main() {
     ]);
     expect(csv, contains('"\'=HYPERLINK(""x"")"'));
   });
+
+  test('custom categories from the DB survive CSV import; unknown -> Otros', () {
+    const known = [...kFoodCategories, 'Barritas de proteína'];
+    final r = parseFoodsCsv(
+      'name,category,calories\n'
+      'Quest bar,barritas de PROTEINA,200\n'
+      'Mystery,Inexistente,100\n',
+      knownCategories: known,
+    );
+    expect(r.rows[0].data['category'], 'Barritas de proteína');
+    expect(r.rows[1].data['category'], 'Otros');
+    // Without the custom category in the list it falls back to Otros.
+    final r2 = parseFoodsCsv('name,category,calories\nQuest,Barritas de proteína,200');
+    expect(r2.rows[0].data['category'], 'Otros');
+  });
+
+  test('normalizeFoodCategory is case/accent insensitive', () {
+    expect(normalizeFoodCategory('lacteos', kFoodCategories), 'Lácteos');
+    expect(normalizeFoodCategory('  ', kFoodCategories), 'Otros');
+  });
 }

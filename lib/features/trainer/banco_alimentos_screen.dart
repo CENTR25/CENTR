@@ -9,6 +9,7 @@ import '../../core/theme/theme_redesign.dart';
 import '../../core/utils/meal_macros.dart';
 import '../../core/utils/string_utils.dart';
 import '../../services/food_service.dart';
+import '../admin/presentation/food_categories_sheet.dart';
 import 'food_edit_sheet.dart';
 import 'food_import_sheet.dart';
 
@@ -372,7 +373,10 @@ class _BancoAlimentosScreenState extends ConsumerState<BancoAlimentosScreen>
                             f['name']?.toString(), f['state']?.toString()))
                         .toSet();
                     final done = await FoodImportSheet.show(context,
-                        access: access, service: service, existingKeys: existing);
+                        access: access,
+                        service: service,
+                        existingKeys: existing,
+                        categories: ref.read(foodCategoryNamesProvider));
                     if (done) _refresh();
                   },
                 ),
@@ -392,7 +396,9 @@ class _BancoAlimentosScreenState extends ConsumerState<BancoAlimentosScreen>
                   onPressed: () async {
                     final changed = foodsTab
                         ? await FoodEditSheet.show(context,
-                            access: access, service: service)
+                            access: access,
+                            service: service,
+                            categories: ref.read(foodCategoryNamesProvider))
                         : await MealEditSheet.show(context,
                             access: access, service: service);
                     if (changed) _refresh();
@@ -450,13 +456,15 @@ class _BancoAlimentosScreenState extends ConsumerState<BancoAlimentosScreen>
       final c = f['category']?.toString();
       if (c != null) counts[c] = (counts[c] ?? 0) + 1;
     }
+    final categories = ref.watch(foodCategoryNamesProvider);
+    final isAdmin = ref.watch(foodAccessProvider).valueOrNull?.isAdmin ?? false;
     return SizedBox(
       height: 44,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         children: [
-          for (final c in [null, ...kFoodCategories])
+          for (final c in [null, ...categories])
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
@@ -475,6 +483,25 @@ class _BancoAlimentosScreenState extends ConsumerState<BancoAlimentosScreen>
                 ),
                 onSelected: (_) => setState(() => _category = c),
               ),
+            ),
+          if (isAdmin)
+            ActionChip(
+              avatar: const Icon(Icons.tune_rounded,
+                  size: 16, color: RedesignColors.secundario300),
+              label: const Text('Categorías'),
+              backgroundColor: RedesignColors.primario700,
+              side: BorderSide.none,
+              labelStyle: const TextStyle(
+                  color: RedesignColors.secundario300, fontSize: 12),
+              onPressed: () async {
+                await FoodCategoriesSheet.show(context);
+                // A renamed category re-labels foods server-side.
+                _refresh();
+                if (_category != null &&
+                    !ref.read(foodCategoryNamesProvider).contains(_category)) {
+                  setState(() => _category = null);
+                }
+              },
             ),
         ],
       ),
@@ -529,7 +556,8 @@ class _BancoAlimentosScreenState extends ConsumerState<BancoAlimentosScreen>
                           final changed = await FoodEditSheet.show(context,
                               food: f,
                               access: access,
-                              service: ref.read(foodServiceProvider));
+                              service: ref.read(foodServiceProvider),
+                              categories: ref.read(foodCategoryNamesProvider));
                           if (changed) _refresh();
                         }
                       : null,

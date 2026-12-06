@@ -6,7 +6,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/utils/string_utils.dart';
 import 'supabase_service.dart';
 
-/// Allowed food categories (mirrors the CHECK constraint in create_foods.sql).
+/// Built-in food categories. Fallback while the `food_categories` table loads
+/// (see [foodCategoriesProvider]); the DB table is the source of truth and also
+/// holds admin-created custom categories.
 const kFoodCategories = <String>[
   'Proteínas',
   'Carbohidratos y cereales',
@@ -198,10 +200,12 @@ double? parseDecimal(String raw) {
   return v;
 }
 
-String _normalizeCategory(String raw) {
+/// Maps a raw CSV category to the canonical name in [known] (case/accent
+/// insensitive); anything unknown or empty becomes 'Otros'.
+String normalizeFoodCategory(String raw, List<String> known) {
   final f = foldSearch(raw.trim());
   if (f.isEmpty) return 'Otros';
-  for (final c in kFoodCategories) {
+  for (final c in known) {
     if (foldSearch(c) == f) return c;
   }
   return 'Otros';
@@ -210,7 +214,8 @@ String _normalizeCategory(String raw) {
 /// Parses pasted CSV text into validated rows. [existingKeys] holds foodKey()s
 /// already in the database (scope the caller is importing into).
 FoodCsvResult parseFoodsCsv(String text,
-    {Set<String> existingKeys = const {}}) {
+    {Set<String> existingKeys = const {},
+    List<String> knownCategories = kFoodCategories}) {
   final fileErrors = <String>[];
   if (text.trim().isEmpty) {
     return FoodCsvResult([], ['El texto está vacío.']);
@@ -330,7 +335,7 @@ FoodCsvResult parseFoodsCsv(String text,
       line,
       {
         'name': name,
-        'category': _normalizeCategory(cell['category'] ?? ''),
+        'category': normalizeFoodCategory(cell['category'] ?? '', knownCategories),
         'state': stateRaw.isEmpty ? null : stateRaw,
         'calories': calories,
         'protein': protein,
@@ -370,9 +375,55 @@ class FoodAccess {
   }
 }
 
+/// A row of `food_categories`. Built-ins can't be renamed or deleted.
+class FoodCategory {
+  final String id;
+  final String name;
+  final bool isBuiltin;
+  const FoodCategory(
+      {required this.id, required this.name, required this.isBuiltin});
+
+  factory FoodCategory.fromMap(Map<String, dynamic> m) => FoodCategory(
+        id: _asStr(m['id']) ?? '',
+        name: _asStr(m['name']) ?? '',
+        isBuiltin: m['is_builtin'] == true,
+      );
+}
+
 class FoodService {
   final SupabaseClient _client;
   FoodService(this._client);
+
+  /// Categories in display order (built-ins first, then custom by name).
+  Future<List<FoodCategory>> getCategories() async {
+    final res = await _client
+        .from('food_categories')
+        .select('id, name, is_builtin')
+        .order('sort_order', ascending: true)
+        .order('name', ascending: true);
+    return (res as List)
+        .map((e) => FoodCategory.fromMap(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  /// Admin only (RLS). Throws on duplicate name (case-insensitive).
+  Future<void> createCategory(String name) async {
+    await _client.from('food_categories').insert({
+      'name': name.trim(),
+      'created_by': _client.auth.currentUser?.id,
+    });
+  }
+
+  /// Admin only. Re-labels foods using the old name atomically (RPC).
+  Future<void> renameCategory(String id, String name) async {
+    await _client.rpc('rename_food_category',
+        params: {'p_id': id, 'p_name': name.trim()});
+  }
+
+  /// Admin only. Fails (Postgres 23503) while any food still uses it.
+  Future<void> deleteCategory(String id) async {
+    await _client.rpc('delete_food_category', params: {'p_id': id});
+  }
 
   static const _foodColumns =
       'id, name, category, state, calories, protein, carbs, fat, fiber, '
@@ -585,6 +636,16 @@ final foodServiceProvider = Provider<FoodService>(
 
 final foodAccessProvider = FutureProvider<FoodAccess>(
     (ref) => ref.watch(foodServiceProvider).getAccess());
+
+final foodCategoriesProvider = FutureProvider<List<FoodCategory>>(
+    (ref) => ref.watch(foodServiceProvider).getCategories());
+
+/// Category names for chips/pickers; built-in list until the table loads.
+final foodCategoryNamesProvider = Provider<List<String>>((ref) {
+  final cats = ref.watch(foodCategoriesProvider).valueOrNull;
+  if (cats == null || cats.isEmpty) return kFoodCategories;
+  return cats.map((c) => c.name).toList();
+});
 
 final foodsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
   final access = await ref.watch(foodAccessProvider.future);

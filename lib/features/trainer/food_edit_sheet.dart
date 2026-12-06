@@ -137,20 +137,31 @@ class FoodEditSheet extends StatefulWidget {
   final FoodAccess access;
   final FoodService service;
 
+  /// Category names for the picker (DB-backed, see foodCategoryNamesProvider).
+  final List<String> categories;
+
   const FoodEditSheet(
-      {super.key, this.food, required this.access, required this.service});
+      {super.key,
+      this.food,
+      required this.access,
+      required this.service,
+      this.categories = kFoodCategories});
 
   /// Returns true when something changed.
   static Future<bool> show(BuildContext context,
       {Map<String, dynamic>? food,
       required FoodAccess access,
-      required FoodService service}) async {
+      required FoodService service,
+      List<String> categories = kFoodCategories}) async {
     final r = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) =>
-          FoodEditSheet(food: food, access: access, service: service),
+      builder: (_) => FoodEditSheet(
+          food: food,
+          access: access,
+          service: service,
+          categories: categories),
     );
     return r == true;
   }
@@ -169,10 +180,13 @@ class _FoodEditSheetState extends State<FoodEditSheet> {
   late final _fiber = TextEditingController(text: _n('fiber'));
   late final _serving =
       TextEditingController(text: _n('serving_size', fallback: '100'));
-  late String _category =
-      kFoodCategories.contains(widget.food?['category'])
-          ? widget.food!['category'] as String
-          : 'Otros';
+  late String _category = widget.food?['category']?.toString() ?? 'Otros';
+
+  /// Picker items; keeps a food's current label selectable even if it is no
+  /// longer in the list.
+  List<String> get _categoryItems => widget.categories.contains(_category)
+      ? widget.categories
+      : [...widget.categories, _category];
   late bool _verified = widget.food?['verified'] == true;
   bool _saving = false;
   String? _error;
@@ -313,7 +327,7 @@ class _FoodEditSheetState extends State<FoodEditSheet> {
           style: const TextStyle(color: RedesignColors.primario50),
           decoration: foodFieldDecoration('Categoría'),
           items: [
-            for (final c in kFoodCategories)
+            for (final c in _categoryItems)
               DropdownMenuItem(value: c, child: Text(c)),
           ],
           onChanged: (v) => setState(() => _category = v ?? 'Otros'),

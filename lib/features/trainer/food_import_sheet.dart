@@ -9,12 +9,14 @@ class FoodImportSheet extends StatefulWidget {
   final FoodAccess access;
   final FoodService service;
   final Set<String> existingKeys;
+  final List<String> categories;
 
   const FoodImportSheet({
     super.key,
     required this.access,
     required this.service,
     required this.existingKeys,
+    this.categories = kFoodCategories,
   });
 
   /// Returns true if rows were imported.
@@ -23,13 +25,17 @@ class FoodImportSheet extends StatefulWidget {
     required FoodAccess access,
     required FoodService service,
     required Set<String> existingKeys,
+    List<String> categories = kFoodCategories,
   }) async {
     final r = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => FoodImportSheet(
-          access: access, service: service, existingKeys: existingKeys),
+          access: access,
+          service: service,
+          existingKeys: existingKeys,
+          categories: categories),
     );
     return r == true;
   }
@@ -53,7 +59,9 @@ class _FoodImportSheetState extends State<FoodImportSheet> {
   void _preview() {
     setState(() {
       _message = null;
-      _result = parseFoodsCsv(_ctrl.text, existingKeys: widget.existingKeys);
+      _result = parseFoodsCsv(_ctrl.text,
+          existingKeys: widget.existingKeys,
+          knownCategories: widget.categories);
     });
   }
 

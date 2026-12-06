@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/theme_redesign.dart';
 import '../../../core/utils/planning.dart';
+import '../../../core/utils/dropset.dart';
 import '../../../core/utils/superset_groups.dart';
 import '../../../core/utils/string_utils.dart';
 import '../../../models/exercise_model.dart';
@@ -681,6 +682,8 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
         reps: repsTarget,
         restTime: '${exercise['rest_seconds'] ?? 60}s',
         notes: exercise['comment'] as String?,
+        dropsetSet: dropsetOf(exercise)?.set,
+        dropsetDrops: dropsetOf(exercise)?.drops,
       );
       ref.invalidate(routineDetailProvider(widget.routineId));
     } catch (e) {
@@ -1215,6 +1218,13 @@ class _ExerciseCard extends StatelessWidget {
                   _InfoChip(icon: Icons.repeat_one_rounded, label: repsDisplay),
                   _InfoChip(
                       icon: Icons.timer_outlined, label: '${rest}s descanso'),
+                  if (dropsetOf(exercise) case final d?)
+                    _InfoChip(
+                      icon: Icons.trending_down_rounded,
+                      label: d.drops > 1
+                          ? 'Drop set x${d.drops} · serie ${d.set}'
+                          : 'Drop set · serie ${d.set}',
+                    ),
                 ],
               ),
               // Comment
@@ -1979,6 +1989,10 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
   String? _defaultRestError;
   String _comments = '';
   bool _isLoading = false;
+  // Dropset reminder (series + number of drops). Off = both columns null.
+  bool _dropset = false;
+  int _dropsetSet = 3;
+  int _dropsetDrops = 1;
 
   // Search/filter state (step 0)
   String _searchQuery = '';
@@ -2005,6 +2019,14 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
     _sets = ex['sets'] ?? 3;
     _rest = ex['rest_seconds'] ?? widget.defaultRest;
     _comments = ex['comment'] ?? '';
+    final ds = dropsetOf(ex);
+    if (ds != null) {
+      _dropset = true;
+      _dropsetSet = clampDropsetSet(ds.set, _sets);
+      _dropsetDrops = ds.drops;
+    } else {
+      _dropsetSet = _sets;
+    }
 
     final repsTarget = ex['reps_target']?.toString() ?? '10-12';
     if (repsTarget.contains('|')) {
@@ -2032,6 +2054,9 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
       _individualReps = [
         for (var i = 0; i < newSets; i++) i < old.length ? old[i] : fill,
       ];
+      // Keep the dropset series valid; with no dropset yet it tracks the
+      // last series (the default).
+      _dropsetSet = _dropset ? clampDropsetSet(_dropsetSet, newSets) : newSets;
       _sets = newSets;
     });
   }
@@ -2393,6 +2418,10 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
           minLines: 1,
           maxLines: 3,
         ),
+        const SizedBox(height: 16),
+
+        // Drop set reminder
+        _buildDropsetSection(),
         const SizedBox(height: 20),
 
         // Submit button
@@ -2421,6 +2450,102 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
 
         SizedBox(height: keyboardHeight),
       ],
+    );
+  }
+
+  Widget _buildDropsetSection() {
+    Widget pill(String label, bool selected, VoidCallback onTap) =>
+        GestureDetector(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected
+                  ? RedesignColors.actionPrimary
+                  : RedesignColors.primario700.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              label,
+              style: RedesignType.bodySm.copyWith(
+                color: selected
+                    ? RedesignColors.onActionPrimary
+                    : RedesignColors.primario50,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        );
+
+    return Theme(
+      data: RedesignTheme.theme,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: RedesignColors.primario800,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: RedesignColors.secundario300.withValues(alpha: 0.14)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Agregar drop set',
+                      style: RedesignType.bodySm.copyWith(
+                          color: RedesignColors.primario50,
+                          fontWeight: FontWeight.w700)),
+                ),
+                Switch(
+                  key: const Key('dropset-switch'),
+                  value: _dropset,
+                  onChanged: (v) => setState(() {
+                    _dropset = v;
+                    if (v) {
+                      _dropsetSet = _sets;
+                      _dropsetDrops = _dropsetDrops.clamp(1, kMaxDropsetDrops);
+                    }
+                  }),
+                ),
+              ],
+            ),
+            if (_dropset) ...[
+              const SizedBox(height: 8),
+              Text('¿En qué serie?',
+                  style: RedesignType.label
+                      .copyWith(color: RedesignColors.primario300)),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 1; i <= _sets; i++)
+                    pill('$i', _dropsetSet == i,
+                        () => setState(() => _dropsetSet = i)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text('¿Cuántos drops?',
+                  style: RedesignType.label
+                      .copyWith(color: RedesignColors.primario300)),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 1; i <= kMaxDropsetDrops; i++)
+                    pill('$i', _dropsetDrops == i,
+                        () => setState(() => _dropsetDrops = i)),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -2475,6 +2600,15 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
           // Trainers no longer set target weight; clear any value saved while
           // the field briefly existed so it stops prefilling student inputs.
           'weight_target': null,
+          // Dropset columns only when needed so saves work pre-migration:
+          // set when on, cleared (null) only if the exercise had one.
+          if (_dropset) ...{
+            'dropset_set': clampDropsetSet(_dropsetSet, _sets),
+            'dropset_drops': _dropsetDrops,
+          } else if (dropsetOf(widget.existingExercise!) != null) ...{
+            'dropset_set': null,
+            'dropset_drops': null,
+          },
         });
         // Superset: series and rest are shared by every member.
         for (final mate in widget.groupMates) {
@@ -2483,6 +2617,9 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
             'rest_seconds': _rest,
             'reps_target': resizeRepsTarget(
                 mate['reps_target']?.toString() ?? '10-12', _sets),
+            // Series are shared: keep a mate's dropset inside the new count.
+            if (dropsetOf(mate) case final md?)
+              if (md.set > _sets) 'dropset_set': _sets,
           });
         }
       } else {
@@ -2494,6 +2631,8 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
           reps: finalReps,
           restTime: '${_rest}s',
           notes: _comments.isNotEmpty ? _comments : null,
+          dropsetSet: _dropset ? clampDropsetSet(_dropsetSet, _sets) : null,
+          dropsetDrops: _dropset ? _dropsetDrops : null,
         );
       }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/theme_redesign.dart';
 import '../../core/utils/billing_format.dart';
+import '../../core/utils/dropset.dart';
 import '../../services/gym_service.dart';
 import '../admin/widgets/admin_common.dart';
 
@@ -125,6 +126,12 @@ class GymRoutineViewScreen extends ConsumerWidget {
     if (w.isNotEmpty) parts.add(w);
     final rest = asInt(e['rest_seconds']);
     if (rest != null && rest > 0) parts.add('descanso ${rest}s');
+    final ds = dropsetOf(Map<String, dynamic>.from(e));
+    if (ds != null) {
+      parts.add(ds.drops > 1
+          ? 'drop set x${ds.drops} (serie ${ds.set})'
+          : 'drop set (serie ${ds.set})');
+    }
     final c = (e['comment'] ?? '').toString();
     if (c.isNotEmpty) parts.add(c);
     return parts.join(' · ');

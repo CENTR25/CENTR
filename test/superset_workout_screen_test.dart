@@ -49,8 +49,15 @@ class _FakeStudentService implements StudentService {
 }
 
 Map<String, dynamic> _ex(String id, int order, String name,
-        {String? group, int sets = 2, int rest = 30, String reps = '10'}) =>
+        {String? group,
+        int sets = 2,
+        int rest = 30,
+        String reps = '10',
+        int? dropSet,
+        int? drops}) =>
     {
+      'dropset_set': dropSet,
+      'dropset_drops': drops,
       'id': 're-$id',
       'order_index': order,
       'sets': sets,
@@ -240,5 +247,78 @@ void main() {
     expect([textAt(0), textAt(1), textAt(2), textAt(3)],
         ['52', '9', '22', '11']);
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  group('dropset banner', () {
+    void bigView(WidgetTester tester) {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('single exercise: only on the dropset series', (tester) async {
+      bigView(tester);
+      await pumpScreen(tester, [
+        _ex('a', 0, 'Press banca', dropSet: 2, drops: 1),
+      ]);
+      expect(find.byKey(const Key('dropset-banner')), findsNothing);
+      await tester.enterText(find.byType(TextField).at(0), '50');
+      await tester.enterText(find.byType(TextField).at(1), '10');
+      await tester.tap(find.text('Comenzar descanso'));
+      await tester.pump();
+      await tester.tap(find.text('Saltar descanso'));
+      await tester.pump();
+      expect(find.text('2/2'), findsOneWidget);
+      expect(find.byKey(const Key('dropset-banner')), findsOneWidget);
+      expect(find.textContaining('Recordá que tenés que hacer un drop set'),
+          findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('superset: banner per member, names the exercise',
+        (tester) async {
+      bigView(tester);
+      await pumpScreen(tester, [
+        _ex('a', 0, 'Press banca', group: 'A', dropSet: 1, drops: 2),
+        _ex('b', 1, 'Aperturas', group: 'A'),
+      ]);
+      expect(find.byKey(const ValueKey('dropset-banner-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dropset-banner-1')), findsNothing);
+      expect(find.textContaining('Press banca — Drop set x2'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('draft resume on the dropset series still shows it',
+        (tester) async {
+      bigView(tester);
+      await tester.runAsync(() => WorkoutDraftService().save(WorkoutDraft(
+            routineId: 'routine-1',
+            dayNumber: 1,
+            startedAt: null,
+            exerciseCount: 1,
+            visitOrder: const [0],
+            visitPos: 0,
+            currentSet: 2,
+            recordedWeights: const {
+              0: {1: 50.0},
+            },
+            recordedReps: const {
+              0: {1: 10},
+            },
+            pendingWeight: '',
+            pendingReps: '',
+            pendingExtra: const {},
+            savedAt: DateTime.now(),
+          )));
+      await pumpScreen(tester, [
+        _ex('a', 0, 'Press banca', dropSet: 2, drops: 1),
+      ]);
+      await tester
+          .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(find.text('2/2'), findsOneWidget);
+      expect(find.byKey(const Key('dropset-banner')), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
   });
 }

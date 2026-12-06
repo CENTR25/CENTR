@@ -851,6 +851,8 @@ class TrainerService {
     String? restTime,
     int orderIndex = -1,
     String? notes,
+    int? dropsetSet,
+    int? dropsetDrops,
   }) async {
     // Parse rest time to seconds
     int restSeconds = 60;
@@ -877,6 +879,11 @@ class TrainerService {
       'rest_seconds': restSeconds, // Schema uses rest_seconds (integer)
       'order_index': orderIndex,
       'comment': notes, // Schema uses comment, not notes
+      // Only sent when set so non-dropset inserts work before the migration.
+      if (dropsetSet != null && dropsetDrops != null) ...{
+        'dropset_set': dropsetSet,
+        'dropset_drops': dropsetDrops,
+      },
     });
   }
 
@@ -1242,6 +1249,10 @@ class TrainerService {
             'superset_group': ex['superset_group'],
             'comment': ex['comment'],
             'weight_target': ex['weight_target'],
+            if (ex['dropset_set'] != null && ex['dropset_drops'] != null) ...{
+              'dropset_set': ex['dropset_set'],
+              'dropset_drops': ex['dropset_drops'],
+            },
           },
       ]);
     }

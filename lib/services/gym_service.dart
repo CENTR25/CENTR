@@ -134,6 +134,7 @@ class GymService {
             'routine_day_titles(day_number, title), '
             'routine_exercises(id, day_number, order_index, sets, '
             'reps_target, weight_target, rest_seconds, comment, '
+            'dropset_set, dropset_drops, '
             'exercises(name, muscle_group))')
         .eq('id', routineId)
         .maybeSingle();

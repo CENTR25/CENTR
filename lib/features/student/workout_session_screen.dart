@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/dropset.dart';
 import '../../core/utils/superset_groups.dart';
 import '../../services/student_service.dart';
 import '../../services/active_workout_service.dart';
@@ -1025,6 +1026,14 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                       ),
                     ),
                     const SizedBox(height: 14),
+                    if (dropsetOf(exercise) case final ds?)
+                      if (isDropsetSet(exercise, _currentSet)) ...[
+                        _DropsetBanner(
+                          key: const Key('dropset-banner'),
+                          text: dropsetBannerText(ds.drops),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                     Row(
                       children: [
                         Expanded(
@@ -1267,6 +1276,17 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
               ),
             ),
             const SizedBox(height: 14),
+            if (dropsetOf(exercise) case final ds?)
+              if (isDropsetSet(exercise, _currentSet)) ...[
+                _DropsetBanner(
+                  key: ValueKey('dropset-banner-$exIdx'),
+                  text: dropsetBannerText(
+                    ds.drops,
+                    exerciseName: exerciseData['name']?.toString() ?? 'Ejercicio',
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
             Row(
               children: [
                 Expanded(
@@ -2728,6 +2748,45 @@ class _WarningBanner extends StatelessWidget {
                 fontFamily: 'Metropolis',
                 color: Colors.white,
                 fontSize: 14,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Reminder shown on the series that carries a dropset. Drops are not logged.
+class _DropsetBanner extends StatelessWidget {
+  final String text;
+  const _DropsetBanner({super.key, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: RedesignColors.actionPrimary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: RedesignColors.actionPrimary),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.trending_down_rounded,
+              color: RedesignColors.actionPrimary, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.primario50,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
                 height: 1.35,
               ),
             ),

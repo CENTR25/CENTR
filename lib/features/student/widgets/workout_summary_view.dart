@@ -175,23 +175,23 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                         color: RedesignColors.primario50, size: 28),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 8),
                 Center(
                   child: _ProgressRing(done: _doneDays, total: _perWeek),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 const Text(
                   '¡Entrenamiento completado!',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Metropolis',
                     color: RedesignColors.primario50,
-                    fontSize: 32,
+                    fontSize: 28,
                     height: 1.15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Text(
                   _dayLabel,
                   textAlign: TextAlign.center,
@@ -203,7 +203,7 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                 ),
                 const SizedBox(height: 20),
                 Container(
-                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   decoration: BoxDecoration(
                     color: RedesignColors.primario700.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(16),
@@ -248,7 +248,7 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                     textAlign: TextAlign.center,
                   ),
                 ],
-                const SizedBox(height: 28),
+                const SizedBox(height: 22),
                 Row(
                   children: [
                     const Expanded(
@@ -257,7 +257,7 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                         style: TextStyle(
                           fontFamily: 'Metropolis',
                           color: RedesignColors.primario50,
-                          fontSize: 18,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -289,7 +289,7 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                               color: RedesignColors.primario500
                                   .withValues(alpha: 0.5)),
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          padding: const EdgeInsets.symmetric(vertical: 11),
                           child: Row(
                             children: [
                               Expanded(
@@ -357,13 +357,13 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
                 ElevatedButton(
                   onPressed: widget.onFinish,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: RedesignColors.actionPrimary,
                     foregroundColor: RedesignColors.onActionPrimary,
-                    minimumSize: const Size(double.infinity, 56),
+                    minimumSize: const Size(double.infinity, 52),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(30)),
@@ -377,7 +377,7 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Builder(
                   builder: (btnContext) => OutlinedButton.icon(
                     onPressed: () => _share(btnContext),
@@ -392,7 +392,7 @@ class _WorkoutSummaryViewState extends ConsumerState<WorkoutSummaryView> {
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: RedesignColors.actionPrimary,
-                      minimumSize: const Size(double.infinity, 56),
+                      minimumSize: const Size(double.infinity, 52),
                       side: const BorderSide(
                           color: RedesignColors.actionPrimary, width: 1),
                       shape: RoundedRectangleBorder(
@@ -417,8 +417,8 @@ class _ProgressRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 188,
-      height: 188,
+      width: 140,
+      height: 140,
       child: CustomPaint(
         painter: _RingPainter(total <= 0 ? 0 : (done / total).clamp(0.0, 1.0)),
         child: Center(
@@ -430,7 +430,7 @@ class _ProgressRing extends StatelessWidget {
                 style: const TextStyle(
                   fontFamily: 'Metropolis',
                   color: RedesignColors.primario50,
-                  fontSize: 44,
+                  fontSize: 34,
                   fontWeight: FontWeight.w700,
                   height: 1.1,
                 ),
@@ -457,23 +457,16 @@ class _RingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 9.0;
+    // Figma: filled navy disc inside a bare teal arc (no track).
+    const stroke = 6.0;
     final center = size.center(Offset.zero);
     final radius = (size.shortestSide - stroke) / 2;
     canvas.drawCircle(
       center,
-      radius,
+      radius * 0.7,
       Paint()
         ..color = RedesignColors.primario900
         ..style = PaintingStyle.fill,
-    );
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = RedesignColors.actionPrimary.withValues(alpha: 0.12)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke,
     );
     if (progress <= 0) return;
     canvas.drawArc(
@@ -519,7 +512,7 @@ class _SummaryStat extends StatelessWidget {
               children: [
                 TextSpan(
                   text: '$minutes',
-                  style: const TextStyle(fontSize: 24),
+                  style: const TextStyle(fontSize: 22),
                 ),
                 const TextSpan(text: ' min', style: TextStyle(fontSize: 14)),
               ],

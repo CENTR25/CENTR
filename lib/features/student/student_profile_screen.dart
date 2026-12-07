@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/theme_redesign.dart';
 import '../../services/auth_service.dart';
+import '../../services/menstrual_cycle_service.dart';
 import '../../services/student_service.dart';
 import 'menstrual_cycle_screen.dart';
 import 'profile_constants.dart';
@@ -26,17 +27,20 @@ class StudentProfileScreen extends ConsumerWidget {
           child: profileAsync.when(
             loading: () => const Center(
               child: CircularProgressIndicator(
-                valueColor:
-                    AlwaysStoppedAnimation<Color>(RedesignColors.actionPrimary),
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  RedesignColors.actionPrimary,
+                ),
               ),
             ),
             error: (e, _) => Center(
-              child: Text('No se pudo cargar tu perfil',
-                  style: const TextStyle(color: RedesignColors.primario300)),
+              child: Text(
+                'No se pudo cargar tu perfil',
+                style: const TextStyle(color: RedesignColors.primario300),
+              ),
             ),
             data: (profile) {
-              final name = (profile?['name'] as String?)?.trim().isNotEmpty ==
-                      true
+              final name =
+                  (profile?['name'] as String?)?.trim().isNotEmpty == true
                   ? (profile!['name'] as String).trim()
                   : (user?.displayName ?? 'Atleta');
               final email = user?.email ?? '';
@@ -47,7 +51,8 @@ class StudentProfileScreen extends ConsumerWidget {
               final height = fmtNum(profile?['height_cm']);
               final age = profile?['age'] != null ? '${profile!['age']}' : '';
               final goal = (profile?['goal'] as String?)?.trim() ?? '';
-              final level = (profile?['training_level'] as String?)?.trim() ?? '';
+              final level =
+                  (profile?['training_level'] as String?)?.trim() ?? '';
               final injuries = (profile?['injuries'] as String?)?.trim() ?? '';
               final phone = (profile?['phone'] as String?)?.trim() ?? '';
               final trainerName =
@@ -66,8 +71,11 @@ class StudentProfileScreen extends ConsumerWidget {
                             children: [
                               GestureDetector(
                                 onTap: () => Navigator.pop(context),
-                                child: const Icon(Icons.arrow_back,
-                                    color: Colors.white, size: 26),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
                               ),
                               const Spacer(),
                               GestureDetector(
@@ -100,9 +108,10 @@ class StudentProfileScreen extends ConsumerWidget {
                             child: Column(
                               children: [
                                 _Avatar(
-                                    avatarUrl: avatarUrl,
-                                    initial: initial,
-                                    radius: 52),
+                                  avatarUrl: avatarUrl,
+                                  initial: initial,
+                                  radius: 52,
+                                ),
                                 const SizedBox(height: 14),
                                 Text(
                                   name,
@@ -178,7 +187,9 @@ class StudentProfileScreen extends ConsumerWidget {
                                 _InfoRow(
                                   icon: Icons.directions_run_rounded,
                                   label: 'Nivel',
-                                  value: level.isNotEmpty ? level : 'Sin definir',
+                                  value: level.isNotEmpty
+                                      ? level
+                                      : 'Sin definir',
                                 ),
                                 const _InfoDivider(),
                                 _InfoRow(
@@ -192,43 +203,52 @@ class StudentProfileScreen extends ConsumerWidget {
                                 _InfoRow(
                                   icon: Icons.phone_rounded,
                                   label: 'Teléfono',
-                                  value: phone.isNotEmpty ? phone : 'Sin cargar',
+                                  value: phone.isNotEmpty
+                                      ? phone
+                                      : 'Sin cargar',
                                 ),
                               ],
                             ),
                           ),
                           const SizedBox(height: 12),
 
-                          // Opt-in cycle tracking (private to the student).
-                          Material(
-                            color: RedesignColors.primario700,
-                            borderRadius: BorderRadius.circular(18),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const MenstrualCycleScreen(),
+                          // Opt-in cycle tracking (private to the student);
+                          // hidden when the intake says Masculino.
+                          if (!(ref.watch(studentIsMaleProvider).valueOrNull ??
+                              false)) ...[
+                            Material(
+                              color: RedesignColors.primario700,
+                              borderRadius: BorderRadius.circular(18),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        const MenstrualCycleScreen(),
+                                  ),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    Expanded(
+                                      child: _InfoRow(
+                                        icon: Icons.water_drop_outlined,
+                                        label: 'Seguimiento del ciclo',
+                                        value: '',
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: EdgeInsets.only(right: 14),
+                                      child: Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: RedesignColors.primario400,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              child: const Row(
-                                children: [
-                                  Expanded(
-                                    child: _InfoRow(
-                                      icon: Icons.water_drop_outlined,
-                                      label: 'Seguimiento del ciclo',
-                                      value: '',
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: EdgeInsets.only(right: 14),
-                                    child: Icon(Icons.chevron_right_rounded,
-                                        color: RedesignColors.primario400),
-                                  ),
-                                ],
-                              ),
                             ),
-                          ),
+                          ],
                           const SizedBox(height: 28),
 
                           // Mi entrenador
@@ -244,7 +264,9 @@ class StudentProfileScreen extends ConsumerWidget {
                           const SizedBox(height: 12),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 18, vertical: 16),
+                              horizontal: 18,
+                              vertical: 16,
+                            ),
                             decoration: BoxDecoration(
                               color: RedesignColors.primario700,
                               borderRadius: BorderRadius.circular(18),

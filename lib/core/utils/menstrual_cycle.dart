@@ -157,3 +157,9 @@ bool shouldOfferCyclePrompt({
   if (!intakeCompleted || alreadyAnswered || enabled) return false;
   return intakeSexo?.toString().trim().toLowerCase() == 'femenino';
 }
+
+/// True only when the intake explicitly says "Masculino" (case/space
+/// insensitive). Missing / other values are not male, so the cycle entry
+/// point stays visible for them.
+bool isExplicitlyMale(Object? intakeSexo) =>
+    intakeSexo?.toString().trim().toLowerCase() == 'masculino';

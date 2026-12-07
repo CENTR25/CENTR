@@ -183,4 +183,14 @@ void main() {
       expect(offer('Femenino', intake: false), isFalse);
     });
   });
+
+  group('isExplicitlyMale', () {
+    test('only an explicit Masculino hides the cycle entry', () {
+      expect(isExplicitlyMale('Masculino'), isTrue);
+      expect(isExplicitlyMale('  masculino '), isTrue);
+      expect(isExplicitlyMale('Femenino'), isFalse);
+      expect(isExplicitlyMale('Otro'), isFalse);
+      expect(isExplicitlyMale(null), isFalse);
+    });
+  });
 }

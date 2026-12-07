@@ -268,10 +268,13 @@ Deno.serve(async (req) => {
 
       const { data: athlete } = await admin
         .from("athletes")
-        .select("id, user_id, trainer_id")
+        .select("id, user_id, trainer_id, is_self")
         .eq("id", athlete_id)
         .maybeSingle();
       if (!athlete) throw new Error("Alumno no encontrado");
+      // The trainer's own self row shares the trainer's auth user: deleting it
+      // here would delete the trainer's account.
+      if (athlete.is_self) throw new Error("No se puede eliminar el entrenamiento propio");
 
       if (caller.role !== "admin") {
         const { data: trainer } = await admin

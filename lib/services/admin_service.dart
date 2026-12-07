@@ -136,6 +136,7 @@ class AdminService {
         .from('athletes')
         .select('id')
         .eq('trainer_id', trainerId)
+        .eq('is_self', false)
         .limit(1);
 
     if (students.isNotEmpty) {
@@ -590,7 +591,8 @@ class AdminService {
     final athletes = await _client
         .from('athletes')
         .select('id')
-        .eq('trainer_id', trainerId);
+        .eq('trainer_id', trainerId)
+        .eq('is_self', false);
 
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final subs = await _client
@@ -691,7 +693,10 @@ class AdminService {
 
   /// alumnos count grouped by trainer_id (one query, grouped client-side).
   Future<Map<String, int>> _alumnosCountByTrainer() async {
-    final athletes = await _client.from('athletes').select('trainer_id');
+    final athletes = await _client
+        .from('athletes')
+        .select('trainer_id')
+        .eq('is_self', false);
     final counts = <String, int>{};
     for (final a in athletes as List) {
       final tid = a['trainer_id'] as String?;

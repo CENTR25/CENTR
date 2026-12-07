@@ -56,6 +56,7 @@ class GymService {
     final athletes = await _client
         .from('athletes')
         .select('trainer_id')
+        .eq('is_self', false)
         .inFilter('trainer_id', [for (final t in trainers) t['id']]);
     final counts = <String, int>{};
     for (final a in athletes) {
@@ -75,6 +76,7 @@ class GymService {
         .select('id, user_id, name, avatar_url, trainer_id, created_at, '
             'access_blocked, trainers!inner(name, gym_id)')
         .eq('trainers.gym_id', gymId)
+        .eq('is_self', false)
         .order('name', ascending: true);
     return [for (final r in rows) Map<String, dynamic>.from(r)];
   }

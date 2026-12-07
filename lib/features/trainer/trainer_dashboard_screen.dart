@@ -44,6 +44,7 @@ import '../../../services/billing_service.dart';
 import '../../../models/billing_subscription.dart';
 import '../shared/redesign_toast.dart';
 import 'widgets/trainer_bottom_nav.dart';
+import 'trainer_my_training_view.dart';
 
 class TrainerDashboardScreen extends ConsumerStatefulWidget {
   const TrainerDashboardScreen({super.key});
@@ -122,6 +123,8 @@ class _HomeView extends ConsumerStatefulWidget {
 }
 
 class _HomeViewState extends ConsumerState<_HomeView> {
+  bool _myTraining = false;
+
   @override
   void initState() {
     super.initState();
@@ -251,6 +254,19 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             ),
           ),
 
+          // "Mis alumnos | Mi entrenamiento": the trainer trains themself with
+          // the student-side screens on their own is_self athlete row.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            child: HomeModeToggle(
+              myTraining: _myTraining,
+              onChanged: (v) => setState(() => _myTraining = v),
+            ),
+          ),
+
+          if (_myTraining)
+            const TrainerMyTrainingView()
+          else
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 130),
             child: Column(

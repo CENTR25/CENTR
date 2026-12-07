@@ -80,7 +80,7 @@ serveJson(async (req) => {
 
   // Never subscribe into a plan smaller than the current roster.
   if (plan.max_students != null) {
-    const { count } = await admin.from("athletes").select("id", { count: "exact", head: true }).eq("trainer_id", trainer.id);
+    const { count } = await admin.from("athletes").select("id", { count: "exact", head: true }).eq("trainer_id", trainer.id).eq("is_self", false);
     if ((count ?? 0) > plan.max_students) {
       throw new HttpError(409, `Tenes ${count} alumnos y este plan permite ${plan.max_students}. Elegi un plan mayor.`);
     }

@@ -1895,11 +1895,17 @@ class _NovedadRow extends ConsumerWidget {
 
 /// "Por revisar" = student with a pending check-in: never checked in, or the
 /// per-student schedule (interval + anchor, see check_in_schedule.dart) has a
-/// due date without a check-in. Shared by the home stat count, the summary
+/// due date without a check-in, or whose latest check-in the trainer has not
+/// marked reviewed yet (getMyStudents attaches latest_check_in_id /
+/// latest_check_in_reviewed_at). Shared by the home stat count, the summary
 /// card and the list it opens so they can't drift.
 bool _isPendingReview(Map<String, dynamic> s) {
   final last = _lastCheckIn(s);
   if (last == null) return true;
+  if (s['latest_check_in_id'] != null &&
+      s['latest_check_in_reviewed_at'] == null) {
+    return true;
+  }
   return checkInScheduleForAthlete(s, lastCheckIn: last, today: DateTime.now())
       .isPending;
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../widgets/check_in_feedback_card.dart';
 import '../../widgets/check_in_photo.dart';
 import '../../services/student_service.dart';
 import '../trainer/check_in_comparison_screen.dart' show CheckInGridSheet;
@@ -15,7 +16,7 @@ class StudentCheckInHistoryScreen extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       builder: (_) => Theme(
         data: RedesignTheme.theme,
-        child: CheckInGridSheet(checkIns: checkIns),
+        child: CheckInGridSheet(checkIns: checkIns, showTrainerFeedback: true),
       ),
     );
   }
@@ -123,6 +124,8 @@ class _CheckInCard extends StatelessWidget {
         ? (DateTime.tryParse(assignedRaw) ?? createdAt)
         : createdAt;
     final comment = checkIn['comment'] as String?;
+    final feedback = (checkIn['trainer_feedback'] as String?)?.trim();
+    final hasFeedback = feedback != null && feedback.isNotEmpty;
 
     // photo_urls is a jsonb array; fall back to single photo_url for older rows
     final rawUrls = checkIn['photo_urls'];
@@ -199,6 +202,25 @@ class _CheckInCard extends StatelessWidget {
               ],
             ),
 
+            if (hasFeedback) ...[
+              const SizedBox(height: 10),
+              const Row(
+                children: [
+                  Icon(Icons.chat_bubble_rounded,
+                      size: 14, color: RedesignColors.secundario300),
+                  SizedBox(width: 6),
+                  Text(
+                    'Feedback de tu entrenador',
+                    style: TextStyle(
+                      color: RedesignColors.secundario300,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+
             if (comment != null && comment.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
@@ -221,7 +243,12 @@ class _CheckInCard extends StatelessWidget {
                   itemCount: photoUrls.length,
                   itemBuilder: (context, i) {
                     return GestureDetector(
-                      onTap: () => _openPhotoViewer(context, photoUrls, i),
+                      onTap: () => _openPhotoViewer(
+                        context,
+                        photoUrls,
+                        i,
+                        hasFeedback ? feedback : null,
+                      ),
                       child: Container(
                         width: 90,
                         margin: EdgeInsets.only(
@@ -249,6 +276,7 @@ class _CheckInCard extends StatelessWidget {
     BuildContext context,
     List<String> urls,
     int initialIndex,
+    String? feedback,
   ) {
     Navigator.push(
       context,
@@ -258,6 +286,7 @@ class _CheckInCard extends StatelessWidget {
           child: CheckInPhotoViewerScreen(
             urls: urls,
             initialIndex: initialIndex,
+            feedback: feedback,
           ),
         ),
       ),
@@ -271,10 +300,14 @@ class CheckInPhotoViewerScreen extends StatefulWidget {
   final List<String> urls;
   final int initialIndex;
 
+  /// Trainer feedback for this check-in; shown over the photo when present.
+  final String? feedback;
+
   const CheckInPhotoViewerScreen({
     super.key,
     required this.urls,
     required this.initialIndex,
+    this.feedback,
   });
 
   @override
@@ -311,21 +344,38 @@ class _CheckInPhotoViewerScreenState extends State<CheckInPhotoViewerScreen> {
           style: const TextStyle(fontSize: 14, color: Colors.white70),
         ),
       ),
-      body: PageView.builder(
-        controller: _controller,
-        itemCount: widget.urls.length,
-        onPageChanged: (i) => setState(() => _current = i),
-        itemBuilder: (context, i) {
-          return InteractiveViewer(
-            child: Center(
-              child: CheckInPhoto(
-                url: widget.urls[i],
-                fit: BoxFit.contain,
-                errorIconSize: 64,
+      body: Stack(
+        children: [
+          PageView.builder(
+            controller: _controller,
+            itemCount: widget.urls.length,
+            onPageChanged: (i) => setState(() => _current = i),
+            itemBuilder: (context, i) {
+              return InteractiveViewer(
+                child: Center(
+                  child: CheckInPhoto(
+                    url: widget.urls[i],
+                    fit: BoxFit.contain,
+                    errorIconSize: 64,
+                  ),
+                ),
+              );
+            },
+          ),
+          if (widget.feedback != null && widget.feedback!.trim().isNotEmpty)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: CheckInFeedbackCard(feedback: widget.feedback!.trim()),
+                ),
               ),
             ),
-          );
-        },
+        ],
       ),
     );
   }

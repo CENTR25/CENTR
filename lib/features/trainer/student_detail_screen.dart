@@ -21,6 +21,8 @@ import 'student_history_screen.dart';
 import 'intake_view_screen.dart';
 import 'student_cycle_card.dart';
 import 'check_in_comparison_screen.dart';
+import 'check_in_recap_screen.dart';
+import '../../core/utils/check_in_recap.dart';
 import 'cardio_editor_screen.dart';
 import '../../core/utils/cardio_format.dart';
 import 'food_edit_sheet.dart' show confirmDestructive;
@@ -1630,6 +1632,9 @@ class _ProgresoTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ── Recap banner (latest check-in) ───────────────────────
+          _RecapBanner(student: student),
+
           // ── Peso card ────────────────────────────────────────────
           _WeightCard(
             student: student,
@@ -1649,6 +1654,87 @@ class _ProgresoTab extends StatelessWidget {
             onSetAssignedDate: onSetAssignedDate,
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Recap banner (Progreso tab, Figma 1772:5780): opens the monthly recap of the
+// latest check-in. Hidden until the student has submitted one.
+// ---------------------------------------------------------------------------
+
+class _RecapBanner extends StatelessWidget {
+  final Map<String, dynamic> student;
+  const _RecapBanner({required this.student});
+
+  @override
+  Widget build(BuildContext context) {
+    final checkIns = (student['check_ins'] as List?) ?? const [];
+    if (checkIns.isEmpty) return const SizedBox.shrink();
+    // check_ins arrive newest first; the latest decides the label.
+    final latest = checkIns.first as Map;
+    final created = asDate(latest['created_at']);
+    if (created == null) return const SizedBox.shrink();
+    final pending = latest['reviewed_at'] == null;
+    final month = monthNameEs(created.month);
+    final studentId = student['id'] as String;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: GestureDetector(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => CheckInRecapScreen(studentId: studentId),
+          ),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: _cardDecoration(),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(
+                  color: RedesignColors.secundario700,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.trending_up_rounded,
+                    color: RedesignColors.secundario200),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pending ? 'Recap de $month listo' : 'Recap de $month',
+                      style: const TextStyle(
+                        color: RedesignColors.primario50,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        fontFamily: 'Metropolis',
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Peso, cargas y adherencia en menos de 1 minuto',
+                      style: TextStyle(
+                        color: RedesignColors.primario300,
+                        fontSize: 13,
+                        fontFamily: 'Metropolis',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded,
+                  color: RedesignColors.primario300),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../widgets/check_in_feedback_card.dart';
 import '../../widgets/check_in_photo.dart';
 
 /// Side-by-side comparison of two check-ins' photos so the trainer can gauge
@@ -259,7 +260,14 @@ class CheckInGridSheet extends StatefulWidget {
   /// (`photo_urls` list / `photo_url` fallback, `assigned_date`, `created_at`).
   final List<Map<String, dynamic>> checkIns;
 
-  const CheckInGridSheet({super.key, required this.checkIns});
+  /// Student side only: show the trainer's feedback in the photo viewer.
+  final bool showTrainerFeedback;
+
+  const CheckInGridSheet({
+    super.key,
+    required this.checkIns,
+    this.showTrainerFeedback = false,
+  });
 
   @override
   State<CheckInGridSheet> createState() => _CheckInGridSheetState();
@@ -315,11 +323,20 @@ class _CheckInGridSheetState extends State<CheckInGridSheet> {
     });
   }
 
-  void _openViewer(BuildContext ctx, List<String> urls, int initial) {
+  void _openViewer(
+    BuildContext ctx,
+    List<String> urls,
+    int initial, {
+    String? feedback,
+  }) {
     Navigator.push(
       ctx,
       MaterialPageRoute(
-        builder: (_) => _GridPhotoViewer(urls: urls, initialIndex: initial),
+        builder: (_) => _GridPhotoViewer(
+          urls: urls,
+          initialIndex: initial,
+          feedback: feedback,
+        ),
       ),
     );
   }
@@ -442,7 +459,14 @@ class _CheckInGridSheetState extends State<CheckInGridSheet> {
                   onTap: () {
                     if (photos.isNotEmpty && _selected.isEmpty) {
                       // No selection in progress — open viewer on simple tap.
-                      _openViewer(ctx, photos, 0);
+                      _openViewer(
+                        ctx,
+                        photos,
+                        0,
+                        feedback: widget.showTrainerFeedback
+                            ? ci['trainer_feedback'] as String?
+                            : null,
+                      );
                     } else {
                       _tapCell(i);
                     }
@@ -599,8 +623,13 @@ class _CheckInGridSheetState extends State<CheckInGridSheet> {
 class _GridPhotoViewer extends StatefulWidget {
   final List<String> urls;
   final int initialIndex;
+  final String? feedback;
 
-  const _GridPhotoViewer({required this.urls, required this.initialIndex});
+  const _GridPhotoViewer({
+    required this.urls,
+    required this.initialIndex,
+    this.feedback,
+  });
 
   @override
   State<_GridPhotoViewer> createState() => _GridPhotoViewerState();
@@ -635,19 +664,36 @@ class _GridPhotoViewerState extends State<_GridPhotoViewer> {
           style: const TextStyle(fontSize: 14, color: Colors.white70),
         ),
       ),
-      body: PageView.builder(
-        controller: _ctrl,
-        itemCount: widget.urls.length,
-        onPageChanged: (i) => setState(() => _current = i),
-        itemBuilder: (_, i) => InteractiveViewer(
-          child: Center(
-            child: CheckInPhoto(
-              url: widget.urls[i],
-              fit: BoxFit.contain,
-              errorIconSize: 64,
+      body: Stack(
+        children: [
+          PageView.builder(
+            controller: _ctrl,
+            itemCount: widget.urls.length,
+            onPageChanged: (i) => setState(() => _current = i),
+            itemBuilder: (_, i) => InteractiveViewer(
+              child: Center(
+                child: CheckInPhoto(
+                  url: widget.urls[i],
+                  fit: BoxFit.contain,
+                  errorIconSize: 64,
+                ),
+              ),
             ),
           ),
-        ),
+          if (widget.feedback != null && widget.feedback!.trim().isNotEmpty)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: CheckInFeedbackCard(feedback: widget.feedback!.trim()),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

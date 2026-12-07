@@ -1573,15 +1573,14 @@ class TrainerService {
     }).eq('id', planId);
   }
 
-  /// Delete EVERY meal option of one plan (all days), keeping the plan, its
-  /// days and slots. Scoped by meal_plan_id; RLS (owns_meal_plan) additionally
-  /// restricts it to the caller's own plans. Returns how many rows went away.
-  Future<int> clearMealPlanItems(String planId) async {
-    final res = await _client
-        .from('meal_plan_items')
-        .delete()
-        .eq('meal_plan_id', planId)
-        .select('id');
+  /// Delete the meal options of one plan — only [dayNumber] when given,
+  /// otherwise every day — keeping the plan, its days and slots. Scoped by
+  /// meal_plan_id; RLS (owns_meal_plan) additionally restricts it to the
+  /// caller's own plans. Returns how many rows went away.
+  Future<int> clearMealPlanItems(String planId, {int? dayNumber}) async {
+    var q = _client.from('meal_plan_items').delete().eq('meal_plan_id', planId);
+    if (dayNumber != null) q = q.eq('day_number', dayNumber);
+    final res = await q.select('id');
     return (res as List).length;
   }
 

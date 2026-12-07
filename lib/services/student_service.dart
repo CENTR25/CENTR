@@ -1091,15 +1091,26 @@ class StudentService {
         .eq('completed_on', _todayDateStr);
   }
 
-  /// Tick or untick a meal for today
+  /// Tick or untick a meal for today. When ticking, [exclusiveWith] lists the
+  /// other options of the same meal slot: their ticks for today are removed so
+  /// only one option per slot counts (radio behaviour).
   Future<void> toggleMealCompletion(
     String mealPlanItemId,
-    bool completed,
-  ) async {
+    bool completed, {
+    List<String> exclusiveWith = const [],
+  }) async {
     final athleteId = await _getAthleteId();
     if (athleteId == null) throw Exception('No athlete record');
 
     if (completed) {
+      if (exclusiveWith.isNotEmpty) {
+        await _client
+            .from('meal_completions')
+            .delete()
+            .eq('athlete_id', athleteId)
+            .eq('completed_on', _todayDateStr)
+            .inFilter('meal_plan_item_id', exclusiveWith);
+      }
       await _client.from('meal_completions').upsert({
         'athlete_id': athleteId,
         'meal_plan_item_id': mealPlanItemId,

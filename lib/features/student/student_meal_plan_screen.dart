@@ -309,25 +309,57 @@ class _DayViewState extends ConsumerState<_DayView> {
   final Map<String, bool> _pending = {};
   final Map<String, int> _seq = {};
 
-  Future<void> _toggle(String id, Set<String> confirmedCompletions) async {
+  Future<void> _toggle(String id, Set<String> confirmedCompletions,
+      {List<String> siblings = const []}) async {
     final currentlyDone = _pending.containsKey(id)
         ? _pending[id]!
         : confirmedCompletions.contains(id);
     final target = !currentlyDone;
     final seq = (_seq[id] ?? 0) + 1;
     _seq[id] = seq;
-    setState(() => _pending[id] = target);
+    // Ticking an option unticks the other options of the same meal slot.
+    final toUntick = target
+        ? [
+            for (final sid in siblings)
+              if (sid != id &&
+                  (_pending.containsKey(sid)
+                      ? _pending[sid]!
+                      : confirmedCompletions.contains(sid)))
+                sid
+          ]
+        : const <String>[];
+    setState(() {
+      _pending[id] = target;
+      for (final sid in toUntick) {
+        _pending[sid] = false;
+        _seq[sid] = (_seq[sid] ?? 0) + 1;
+      }
+    });
     var failed = false;
     try {
-      await ref.read(studentServiceProvider).toggleMealCompletion(id, target);
+      await ref.read(studentServiceProvider).toggleMealCompletion(id, target,
+          exclusiveWith: toUntick);
       // Refresh server truth and wait for it before dropping the override.
       ref.invalidate(todayMealCompletionsProvider);
       await ref.read(todayMealCompletionsProvider.future);
     } catch (_) {
       failed = true;
     }
-    if (!mounted || _seq[id] != seq) return;
-    setState(() => _pending.remove(id));
+    if (!mounted) return;
+    if (_seq[id] == seq) {
+      setState(() {
+        _pending.remove(id);
+      });
+    }
+    // Siblings were bumped above, so release their overrides here too.
+    if (toUntick.isNotEmpty) {
+      setState(() {
+        for (final sid in toUntick) {
+          _pending.remove(sid);
+        }
+      });
+    }
+    if (_seq[id] != seq) return;
     if (failed) {
       ref.invalidate(todayMealCompletionsProvider);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -494,7 +526,10 @@ class _DayViewState extends ConsumerState<_DayView> {
               imageUrl: (item['image_url'] as String?)?.trim(),
               isDone: isDone(item),
               onTap: item['id'] is String
-                  ? () => _toggle(item['id'] as String, confirmed)
+                  ? () => _toggle(item['id'] as String, confirmed, siblings: [
+                        for (final o in entry.value)
+                          if (o['id'] is String) o['id'] as String
+                      ])
                   : null,
               onEditQuantities: isDone(item) &&
                       confirmed.contains(item['id']) &&

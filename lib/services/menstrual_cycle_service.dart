@@ -269,6 +269,14 @@ final menstrualCyclePromptProvider =
   );
 });
 
+/// True when the student's own intake says `sexo` = Masculino. Used to hide
+/// the cycle-tracking entry point; unknown / not answered -> false (shown).
+final studentIsMaleProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final intake = await ref.read(studentServiceProvider).getMyIntake();
+  final responses = intake?['responses'];
+  return isExplicitlyMale(responses is Map ? responses['sexo'] : null);
+});
+
 /// Session-local banner dismissals (keys like `pre:2026-12-08`). In memory
 /// only; the user-keyed root scope drops it on logout / user switch.
 final menstrualCycleDismissedProvider =

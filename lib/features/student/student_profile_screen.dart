@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/theme_redesign.dart';
 import '../../services/auth_service.dart';
+import '../../services/menstrual_cycle_service.dart';
 import '../../services/student_service.dart';
 import 'menstrual_cycle_screen.dart';
 import 'profile_constants.dart';
@@ -199,7 +200,10 @@ class StudentProfileScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 12),
 
-                          // Opt-in cycle tracking (private to the student).
+                          // Opt-in cycle tracking (private to the student);
+                          // hidden when the intake says Masculino.
+                          if (!(ref.watch(studentIsMaleProvider).valueOrNull ??
+                              false))
                           Material(
                             color: RedesignColors.primario700,
                             borderRadius: BorderRadius.circular(18),

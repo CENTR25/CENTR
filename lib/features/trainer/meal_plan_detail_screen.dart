@@ -248,25 +248,26 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
     }
   }
 
-  /// "Limpiar comidas": delete every meal of the plan (all days) after a
-  /// confirmation. The plan, its days and slots stay.
-  Future<void> _clearAllMeals(
+  /// "Limpiar comidas": delete every meal of the currently selected day after
+  /// a confirmation. Other days, the day itself and the slots stay.
+  Future<void> _clearDayMeals(
       BuildContext context, Map<String, dynamic> plan) async {
     final allowed = await _checkEditGate(context, plan);
     if (!allowed || !context.mounted) return;
+    final day = _currentDay;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Theme(
         data: RedesignTheme.theme,
         child: AlertDialog(
           backgroundColor: RedesignColors.primario900,
-          title: const Text('¿Limpiar todas las comidas?',
-              style: TextStyle(color: RedesignColors.primario50)),
-          content: const Text(
-              'Se borran TODAS las comidas de TODOS los días de este plan. '
-              'Los días y los momentos del plan se mantienen. '
+          title: Text('¿Limpiar las comidas del Día $day?',
+              style: const TextStyle(color: RedesignColors.primario50)),
+          content: Text(
+              'Se borran todas las comidas del Día $day. '
+              'Los demás días y los momentos del plan se mantienen. '
               'Esta acción no se puede deshacer.',
-              style: TextStyle(color: RedesignColors.primario300)),
+              style: const TextStyle(color: RedesignColors.primario300)),
           actions: [
             TextButton(
               style: TextButton.styleFrom(
@@ -280,7 +281,7 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                   foregroundColor: RedesignColors.peligro400,
                   minimumSize: const Size(0, 44)),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Borrar todo'),
+              child: Text('Borrar Día $day'),
             ),
           ],
         ),
@@ -289,12 +290,12 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
     if (ok != true || !mounted) return;
     try {
       // After personalizing, this is the student's copy, never the template.
-      await ref.read(trainerServiceProvider).clearMealPlanItems(_activePlanId);
+      await ref.read(trainerServiceProvider).clearMealPlanItems(_activePlanId, dayNumber: day);
       ref.invalidate(mealPlanDetailProvider(_activePlanId));
       ref.invalidate(myMealPlansProvider);
       if (context.mounted) {
         showRedesignToast(context,
-            title: 'Comidas eliminadas', icon: Icons.delete_rounded);
+            title: 'Comidas del Día $day eliminadas', icon: Icons.delete_rounded);
       }
     } catch (e) {
       if (context.mounted) {
@@ -431,34 +432,68 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
     }
   }
 
-  /// Reorder the options inside one meal slot (Op 1 / Op 2 …), mirroring the
-  /// routine exercise drag. Rewrites order_index 0..n-1 for the slot.
-  Future<void> _reorderSlot(BuildContext context, Map<String, dynamic> plan,
-      List<Map<String, dynamic>> slotItems, int oldIndex, int newIndex) async {
-    // newIndex already accounts for the removed item (onReorderItem).
-    if (newIndex == oldIndex) return;
+  /// Drag a meal option to [toSlot] at [toIndex] (index in that slot's current
+  /// list, "insert before"). Handles both reordering inside a slot and moving
+  /// across slots; rewrites time_of_day for the moved meal and order_index
+  /// 0..n-1 for the destination (and source) slot. Op N numbers follow the
+  /// order, so they recalculate on refresh.
+  Future<void> _moveMeal(
+      BuildContext context,
+      Map<String, dynamic> plan,
+      Map<String, List<Map<String, dynamic>>> grouped,
+      Map<String, dynamic> item,
+      String toSlot,
+      int toIndex) async {
+    final fromSlot = (item['time_of_day'] as String?) ?? 'breakfast';
+    final dest = [...(grouped[toSlot] ?? const <Map<String, dynamic>>[])];
+    final fromIdx = dest.indexWhere((e) => e['id'] == item['id']);
+    if (fromIdx >= 0) {
+      // Same slot: removing the item shifts later targets up by one.
+      if (toIndex == fromIdx || toIndex == fromIdx + 1) return;
+      dest.removeAt(fromIdx);
+      if (toIndex > fromIdx) toIndex--;
+    }
     final allowed = await _checkEditGate(context, plan);
     if (!allowed || !context.mounted) return;
-    // After personalizing, reorder the student's copies of these options.
-    final ordered = <Map<String, dynamic>>[];
-    for (final it in slotItems) {
-      final t = await _itemInActivePlan(plan, it);
-      if (t == null) return;
-      ordered.add(t);
-    }
-    ordered.insert(newIndex, ordered.removeAt(oldIndex));
     try {
+      final moved = await _itemInActivePlan(plan, item);
+      if (moved == null) return;
+      final ordered = <Map<String, dynamic>>[];
+      for (final it in dest) {
+        final t = await _itemInActivePlan(plan, it);
+        if (t == null) return;
+        ordered.add(t);
+      }
+      ordered.insert(toIndex.clamp(0, ordered.length), moved);
       final service = ref.read(trainerServiceProvider);
       for (var i = 0; i < ordered.length; i++) {
-        if (ordered[i]['order_index'] != i) {
+        final isMoved = ordered[i]['id'] == moved['id'];
+        final updates = <String, dynamic>{
+          if (ordered[i]['order_index'] != i) 'order_index': i,
+          if (isMoved && fromSlot != toSlot) 'time_of_day': toSlot,
+        };
+        if (updates.isNotEmpty) {
           await service.updateMealPlanItem(
-              ordered[i]['id'] as String, {'order_index': i});
+              ordered[i]['id'] as String, updates);
+        }
+      }
+      if (fromSlot != toSlot) {
+        // Close the gap left in the source slot.
+        final rest = (grouped[fromSlot] ?? const <Map<String, dynamic>>[])
+            .where((e) => e['id'] != item['id'])
+            .toList();
+        for (var i = 0; i < rest.length; i++) {
+          final t = await _itemInActivePlan(plan, rest[i]);
+          if (t != null && t['order_index'] != i) {
+            await service.updateMealPlanItem(
+                t['id'] as String, {'order_index': i});
+          }
         }
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Error al reordenar: $e'),
+            content: Text('Error al mover: $e'),
             backgroundColor: RedesignColors.danger));
       }
     }
@@ -558,6 +593,7 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
             }
 
             final items = (plan['meal_plan_items'] as List?) ?? [];
+            final grouped = _groupByTime(plan, items, _currentDay);
             // Show a CONTIGUOUS run of days (1..N). Base = the plan's stored
             // `days` (from the Nuevo plan flow) or the furthest day with meals,
             // whichever is larger; the "+" pill can extend it further.
@@ -729,14 +765,14 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                   ),
                 ),
 
-                // ── Clear all meals ───────────────────────────────────────
-                if (items.isNotEmpty)
+                // ── Clear this day's meals ───────────────────────────────────────
+                if (items.any((i) => i['day_number'] == _currentDay))
                   Align(
                     alignment: Alignment.centerRight,
                     child: Padding(
                       padding: const EdgeInsets.only(right: 12),
                       child: TextButton.icon(
-                        onPressed: () => _clearAllMeals(context, plan),
+                        onPressed: () => _clearDayMeals(context, plan),
                         style: TextButton.styleFrom(
                           foregroundColor: RedesignColors.peligro400,
                           minimumSize: const Size(0, 36),
@@ -753,7 +789,7 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                     plan: plan,
                     items: items,
                     currentDay: _currentDay,
-                    groupedByTime: _groupByTime(plan, items, _currentDay),
+                    groupedByTime: grouped,
                     onAddMeal: (time) =>
                         _showAddMealSheet(context, plan, _currentDay, time),
                     onEditMeal: (item) =>
@@ -762,8 +798,8 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                         _copyItem(context, plan, item, days),
                     onDeleteMeal: (item) =>
                         _deleteItem(context, plan, item),
-                    onReorderMeals: (slotItems, from, to) =>
-                        _reorderSlot(context, plan, slotItems, from, to),
+                    onMoveMeal: (item, slot, index) => _moveMeal(
+                        context, plan, grouped, item, slot, index),
                   ),
                 ),
               ],
@@ -788,7 +824,7 @@ class _DayContent extends StatelessWidget {
   final void Function(Map<String, dynamic> item) onEditMeal;
   final void Function(Map<String, dynamic> item) onCopyMeal;
   final void Function(Map<String, dynamic> item) onDeleteMeal;
-  final _ReorderMeals onReorderMeals;
+  final _MoveMeal onMoveMeal;
 
   const _DayContent({
     required this.plan,
@@ -799,7 +835,7 @@ class _DayContent extends StatelessWidget {
     required this.onEditMeal,
     required this.onCopyMeal,
     required this.onDeleteMeal,
-    required this.onReorderMeals,
+    required this.onMoveMeal,
   });
 
   @override
@@ -857,8 +893,7 @@ class _DayContent extends StatelessWidget {
                 onEdit: onEditMeal,
                 onCopy: onCopyMeal,
                 onDelete: onDeleteMeal,
-                onReorder: (from, to) => onReorderMeals(
-                    groupedByTime[slot.key] ?? const [], from, to),
+                onMove: (item, index) => onMoveMeal(item, slot.key, index),
               ),
               const SizedBox(height: 16),
             ],
@@ -953,8 +988,8 @@ class _DayTotalCard extends StatelessWidget {
 
 const _kReorderHintSeenKey = 'meal_reorder_hint_seen';
 
-typedef _ReorderMeals = void Function(
-    List<Map<String, dynamic>> slotItems, int oldIndex, int newIndex);
+typedef _MoveMeal = void Function(
+    Map<String, dynamic> item, String slotKey, int index);
 
 class _TimeSection extends StatelessWidget {
   final String label;
@@ -963,7 +998,7 @@ class _TimeSection extends StatelessWidget {
   final void Function(Map<String, dynamic>) onEdit;
   final void Function(Map<String, dynamic>) onCopy;
   final void Function(Map<String, dynamic>) onDelete;
-  final void Function(int oldIndex, int newIndex) onReorder;
+  final void Function(Map<String, dynamic> item, int index) onMove;
 
   const _TimeSection({
     required this.label,
@@ -972,11 +1007,30 @@ class _TimeSection extends StatelessWidget {
     required this.onEdit,
     required this.onCopy,
     required this.onDelete,
-    required this.onReorder,
+    required this.onMove,
   });
 
   @override
   Widget build(BuildContext context) {
+    // Whole section is a drop zone (append); each card is a nested zone
+    // (insert before it). Long-press a card and drag it to reorder or to move
+    // it to another meal slot.
+    return DragTarget<Map<String, dynamic>>(
+      onAcceptWithDetails: (d) => onMove(d.data, items.length),
+      builder: (context, candidates, _) => Container(
+        decoration: candidates.isEmpty
+            ? null
+            : BoxDecoration(
+                borderRadius: BorderRadius.circular(RedesignRadius.card),
+                border: Border.all(
+                    color: RedesignColors.actionPrimaryDark, width: 1.5),
+              ),
+        child: _content(context),
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1021,30 +1075,69 @@ class _TimeSection extends StatelessWidget {
             ),
           ),
         ] else
-          // Long-press + drag to swap Op 1 / Op 2, like routine exercises.
-          ReorderableListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            itemCount: items.length,
-            onReorderItem: onReorder,
-            itemBuilder: (context, i) => ReorderableDelayedDragStartListener(
+          for (var i = 0; i < items.length; i++)
+            DragTarget<Map<String, dynamic>>(
               key: ValueKey(items[i]['id']),
-              index: i,
-              child: Padding(
+              onAcceptWithDetails: (d) => onMove(d.data, i),
+              builder: (context, candidates, _) => Padding(
                 padding: EdgeInsets.only(
-                    bottom: i < items.length - 1 ? 8 : 0),
-                child: _OptionCard(
-                  item: items[i],
-                  opNumber: i + 1,
-                  showDragHandle: items.length > 1,
-                  onEdit: () => onEdit(items[i]),
-                  onCopy: () => onCopy(items[i]),
-                  onDelete: () => onDelete(items[i]),
+                    bottom: i < items.length - 1 ? 8 : 0, top: 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (candidates.isNotEmpty)
+                      Container(
+                        height: 3,
+                        margin: const EdgeInsets.only(bottom: 5),
+                        decoration: BoxDecoration(
+                          color: RedesignColors.actionPrimaryDark,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    LongPressDraggable<Map<String, dynamic>>(
+                      data: items[i],
+                      hapticFeedbackOnStart: true,
+                      feedback: Material(
+                        color: Colors.transparent,
+                        child: Opacity(
+                          opacity: 0.85,
+                          child: SizedBox(
+                            width: MediaQuery.sizeOf(context).width - 40,
+                            child: _OptionCard(
+                              item: items[i],
+                              opNumber: i + 1,
+                              showDragHandle: true,
+                              onEdit: () {},
+                              onCopy: () {},
+                              onDelete: () {},
+                            ),
+                          ),
+                        ),
+                      ),
+                      childWhenDragging: Opacity(
+                        opacity: 0.3,
+                        child: _OptionCard(
+                          item: items[i],
+                          opNumber: i + 1,
+                          showDragHandle: true,
+                          onEdit: () {},
+                          onCopy: () {},
+                          onDelete: () {},
+                        ),
+                      ),
+                      child: _OptionCard(
+                        item: items[i],
+                        opNumber: i + 1,
+                        showDragHandle: true,
+                        onEdit: () => onEdit(items[i]),
+                        onCopy: () => onCopy(items[i]),
+                        onDelete: () => onDelete(items[i]),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
       ],
     );
   }

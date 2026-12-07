@@ -671,6 +671,7 @@ class StudentService {
         .from('check_ins')
         .select(
           'id, created_at, photo_url, photo_urls, comment, assigned_date, '
+          'trainer_feedback, feedback_at, '
           'check_in_photos(id, photo_url, order_index)',
         )
         .eq('user_id', userId)

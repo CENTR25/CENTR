@@ -174,7 +174,51 @@ class TrainerService {
     debugPrint('📦 getMyStudents RAW response: $response');
     debugPrint('✅ getMyStudents: Encontrados ${response.length} alumnos');
 
-    return List<Map<String, dynamic>>.from(response);
+    final students = List<Map<String, dynamic>>.from(response);
+    await _attachLatestCheckInReview(students);
+    return students;
+  }
+
+  /// Adds `latest_check_in_id` / `latest_check_in_reviewed_at` to each student
+  /// so the dashboard can flag "latest check-in not reviewed yet". check_ins
+  /// keys on the profile user_id (not athlete_id) so it is a separate read,
+  /// limited to the last 60 days (older check-ins never count as pending).
+  /// Best-effort: on failure students simply keep the schedule-only rule.
+  Future<void> _attachLatestCheckInReview(
+    List<Map<String, dynamic>> students,
+  ) async {
+    final userIds = students
+        .map((s) => s['user_id'] as String?)
+        .whereType<String>()
+        .toList();
+    if (userIds.isEmpty) return;
+    try {
+      final since = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(days: 60))
+          .toIso8601String();
+      final rows = await _client
+          .from('check_ins')
+          .select('id, user_id, created_at, reviewed_at')
+          .inFilter('user_id', userIds)
+          .gte('created_at', since)
+          .order('created_at', ascending: false)
+          .limit(5000);
+      final latestByUser = <String, Map<String, dynamic>>{};
+      for (final r in rows as List) {
+        final m = Map<String, dynamic>.from(r as Map);
+        // Newest first: first row seen per user is their latest check-in.
+        latestByUser.putIfAbsent(m['user_id'] as String, () => m);
+      }
+      for (final s in students) {
+        final latest = latestByUser[s['user_id']];
+        if (latest == null) continue;
+        s['latest_check_in_id'] = latest['id'];
+        s['latest_check_in_reviewed_at'] = latest['reviewed_at'];
+      }
+    } catch (e) {
+      debugPrint('⚠️ _attachLatestCheckInReview failed: $e');
+    }
   }
 
   /// Fires the one-time `first_student` marketing event.
@@ -260,6 +304,7 @@ class TrainerService {
           .from('check_ins')
           .select(
             'id, created_at, photo_url, photo_urls, comment, assigned_date, '
+            'reviewed_at, trainer_feedback, feedback_at, '
             'check_in_photos(id, photo_url, order_index)',
           )
           .eq('user_id', userId)
@@ -2156,6 +2201,37 @@ class TrainerService {
         .from('check_ins')
         .update({'assigned_date': dateStr})
         .eq('id', checkInId);
+  }
+
+  /// Mark a check-in as reviewed (idempotent). Goes through the
+  /// review_check_in RPC: reviewed_* columns are not client-writable.
+  Future<void> markCheckInReviewed(String checkInId) async {
+    await _client.rpc('review_check_in', params: {
+      'p_check_in_id': checkInId,
+      'p_feedback': null,
+    });
+  }
+
+  /// Save feedback the student sees on this check-in. Also marks it reviewed
+  /// and notifies the student (all done server-side by the RPC).
+  Future<void> sendCheckInFeedback(String checkInId, String feedback) async {
+    await _client.rpc('review_check_in', params: {
+      'p_check_in_id': checkInId,
+      'p_feedback': feedback,
+    });
+  }
+
+  /// exercise_id -> name for the recap's load rows.
+  Future<Map<String, String>> getExerciseNames(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final rows = await _client
+        .from('exercises')
+        .select('id, name')
+        .inFilter('id', ids);
+    return {
+      for (final r in rows as List)
+        r['id'] as String: (r['name'] as String?) ?? 'Ejercicio',
+    };
   }
 
   /// Log an in-person session the athlete didn't record.

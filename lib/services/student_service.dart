@@ -940,6 +940,49 @@ class StudentService {
     return response;
   }
 
+  /// Read-only context for the workout-finished summary: the routine days
+  /// already completed since [weekStart] (local Monday) and the previous
+  /// completed session of the same routine day that started before
+  /// [before] (null if none).
+  Future<({List<int> weekDays, Map<String, dynamic>? previous})>
+      getWorkoutSummaryContext({
+    required String routineId,
+    required int dayNumber,
+    required DateTime weekStart,
+    required DateTime before,
+  }) async {
+    final athleteId = await _getAthleteId();
+    if (athleteId == null) return (weekDays: <int>[], previous: null);
+
+    final week = await _client
+        .from('workout_sessions')
+        .select('day_number')
+        .eq('athlete_id', athleteId)
+        .eq('routine_id', routineId)
+        .eq('is_completed', true)
+        .gte('started_at', weekStart.toUtc().toIso8601String())
+        .order('started_at', ascending: false)
+        .limit(50);
+    final prev = await _client
+        .from('workout_sessions')
+        .select('set_logs, started_at')
+        .eq('athlete_id', athleteId)
+        .eq('routine_id', routineId)
+        .eq('day_number', dayNumber)
+        .eq('is_completed', true)
+        .lt('started_at', before.toUtc().toIso8601String())
+        .order('started_at', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return (
+      weekDays: [
+        for (final r in week)
+          if (r['day_number'] is num) (r['day_number'] as num).toInt(),
+      ],
+      previous: prev,
+    );
+  }
+
   /// Get the last N completed workout sessions for a routine across ALL days.
   /// History is keyed by exercise_id in set_logs/reps_logs, so the caller can
   /// look up any exercise regardless of which day it appeared on.

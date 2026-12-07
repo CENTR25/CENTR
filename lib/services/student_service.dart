@@ -876,10 +876,12 @@ class StudentService {
     try {
       final athlete = await _client
           .from('athletes')
-          .select('user_id, trainer_id, name')
+          .select('user_id, trainer_id, name, is_self')
           .eq('id', athleteId)
           .maybeSingle();
       if (athlete == null) return;
+      // A trainer training themself ("Mi entrenamiento") is not notified.
+      if (athlete['is_self'] == true) return;
 
       final trainerRecordId = athlete['trainer_id'] as String?;
       if (trainerRecordId == null) return;

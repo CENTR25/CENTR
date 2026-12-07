@@ -99,139 +99,9 @@ class _HomeContent extends ConsumerWidget {
                     ),
                   ),
 
-                  // Seguimiento card
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: _hPad),
-                    child: Consumer(
-                      builder: (context, ref, _) {
-                        final statusAsync = ref.watch(checkInStatusProvider);
-                        return statusAsync.when(
-                          data: (status) => _SeguimientoCard(status: status),
-                          loading: () => const _SeguimientoCard(status: null),
-                          error: (_, __) => const _SeguimientoCard(status: null),
-                        );
-                      },
-                    ),
-                  ),
-
-                  // Opt-in cycle cards (one-time prompt, check-in, pre/post banners).
-                  const MenstrualCycleHomeCards(
-                    padding: EdgeInsets.fromLTRB(_hPad, 16, _hPad, 0),
-                  ),
-
-                  // Entrenamiento en curso card (only while a workout is
-                  // begun but not yet completed)
-                  Consumer(
-                    builder: (context, ref, _) {
-                      final active = ref.watch(activeWorkoutProvider);
-                      if (active == null) return const SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 16),
-                        child: Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: _hPad),
-                          child: _EntrenamientoEnCursoCard(active: active),
-                        ),
-                      );
-                    },
-                  ),
-
-                  const SizedBox(height: 32),
-
-                  // Quick actions (Check-in · Peso · Suplementos · Beneficios)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: _hPad),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: _QuickAction(
-                            icon: Icons.camera_alt_rounded,
-                            label: 'Check-in',
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const StudentCheckInScreen(),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: _QuickAction(
-                            icon: Icons.monitor_weight_rounded,
-                            label: 'Peso',
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const StudentWeightScreen(),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Consumer(
-                            builder: (context, ref, _) {
-                              return _QuickAction(
-                                icon: Icons.medication_outlined,
-                                label: 'Suplementos',
-                                onTap: () async {
-                                  final structured = await ref.read(
-                                      myStructuredSupplementsProvider.future);
-                                  final s = await ref
-                                      .read(mySupplementsProvider.future);
-                                  if (!context.mounted) return;
-                                  _showSupplementInfo(
-                                    context,
-                                    structured,
-                                    s['daily'] ?? '',
-                                    s['chemical'] ?? '',
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: _QuickAction(
-                            icon: Icons.card_giftcard_rounded,
-                            label: 'Beneficios',
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const StudentBenefitsScreen(),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Recetario oficial card — shown only when the admin has
-                  // enabled it globally (recipes_enabled). Hidden otherwise.
-                  if ((ref.watch(recipesEnabledProvider).valueOrNull ??
-                          false) &&
-                      !(ref.watch(studentInGymProvider).valueOrNull ??
-                          true)) ...[
-                    const SizedBox(height: 32),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: _hPad),
-                      child: GestureDetector(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const StudentRecipesScreen(),
-                          ),
-                        ),
-                        child: const _RecetarioCard(),
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 32),
-
-                  // Novedades
-                  const _NovedadesSection(),
+                  // Seguimiento · cycle cards · quick actions · recetario · novedades
+                  // (shared with the trainer's "Mi entrenamiento" tab).
+                  const StudentHomeSections(),
 
                   const Spacer(),
                   // Clearance for the floating bottom nav
@@ -242,6 +112,161 @@ class _HomeContent extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared home sections
+// ---------------------------------------------------------------------------
+
+/// The student home below the header: Seguimiento card, cycle cards, workout
+/// in progress, quick actions, Recetario and Novedades. Non-scrolling so it can
+/// be embedded in the student home and in the trainer's "Mi entrenamiento" tab.
+class StudentHomeSections extends ConsumerWidget {
+  const StudentHomeSections({super.key});
+
+  static const double _hPad = 22;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Seguimiento card
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _hPad),
+          child: Consumer(
+            builder: (context, ref, _) {
+              final statusAsync = ref.watch(checkInStatusProvider);
+              return statusAsync.when(
+                data: (status) => _SeguimientoCard(status: status),
+                loading: () => const _SeguimientoCard(status: null),
+                error: (_, __) => const _SeguimientoCard(status: null),
+              );
+            },
+          ),
+        ),
+
+        // Opt-in cycle cards (one-time prompt, check-in, pre/post banners).
+        const MenstrualCycleHomeCards(
+          padding: EdgeInsets.fromLTRB(_hPad, 16, _hPad, 0),
+        ),
+
+        // Entrenamiento en curso card (only while a workout is
+        // begun but not yet completed)
+        Consumer(
+          builder: (context, ref, _) {
+            final active = ref.watch(activeWorkoutProvider);
+            if (active == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: _hPad),
+                child: _EntrenamientoEnCursoCard(active: active),
+              ),
+            );
+          },
+        ),
+
+        const SizedBox(height: 32),
+
+        // Quick actions (Check-in · Peso · Suplementos · Beneficios)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _hPad),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _QuickAction(
+                  icon: Icons.camera_alt_rounded,
+                  label: 'Check-in',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StudentCheckInScreen(),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _QuickAction(
+                  icon: Icons.monitor_weight_rounded,
+                  label: 'Peso',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StudentWeightScreen(),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    return _QuickAction(
+                      icon: Icons.medication_outlined,
+                      label: 'Suplementos',
+                      onTap: () async {
+                        final structured = await ref.read(
+                            myStructuredSupplementsProvider.future);
+                        final s = await ref
+                            .read(mySupplementsProvider.future);
+                        if (!context.mounted) return;
+                        _showSupplementInfo(
+                          context,
+                          structured,
+                          s['daily'] ?? '',
+                          s['chemical'] ?? '',
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+              Expanded(
+                child: _QuickAction(
+                  icon: Icons.card_giftcard_rounded,
+                  label: 'Beneficios',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const StudentBenefitsScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Recetario oficial card — shown only when the admin has
+        // enabled it globally (recipes_enabled). Hidden otherwise.
+        if ((ref.watch(recipesEnabledProvider).valueOrNull ??
+                false) &&
+            !(ref.watch(studentInGymProvider).valueOrNull ??
+                true)) ...[
+          const SizedBox(height: 32),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _hPad),
+            child: GestureDetector(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const StudentRecipesScreen(),
+                ),
+              ),
+              child: const _RecetarioCard(),
+            ),
+          ),
+        ],
+
+        const SizedBox(height: 32),
+
+        // Novedades
+        const _NovedadesSection(),
+      ],
     );
   }
 

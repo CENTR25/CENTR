@@ -45,6 +45,14 @@ class TrainerService {
   /// Public accessor for the current trainer's `trainers.id` (UI ownership checks).
   Future<String?> getTrainerId() => _getTrainerId();
 
+  /// The trainer's own "Mi entrenamiento" athlete id (athletes.is_self row).
+  /// Created lazily server-side by the SECURITY DEFINER RPC
+  /// ensure_my_self_athlete (see add_trainer_self_athlete.sql).
+  Future<String> ensureMySelfAthlete() async {
+    final id = await _client.rpc('ensure_my_self_athlete');
+    return id as String;
+  }
+
   // ==================== PREFERENCES ====================
 
   /// Get the current trainer's default rest (seconds) for new exercises.
@@ -159,6 +167,8 @@ class TrainerService {
         .from('athletes')
         .select('*, profiles(*), streaks(*)')
         .eq('trainer_id', trainerId)
+        // The trainer's own "Mi entrenamiento" row is not a student.
+        .eq('is_self', false)
         .order('created_at', ascending: false);
 
     debugPrint('📦 getMyStudents RAW response: $response');
@@ -1081,6 +1091,8 @@ class TrainerService {
       if (trainerId == null) return {'blocks': [], 'sessions': []};
       query = query.eq('athletes.trainer_id', trainerId);
     }
+    // Never list the trainer's own self athlete as a student's planning.
+    query = query.eq('athletes.is_self', false);
     final blocks = _withReviewNote(await query
         .not('end_date', 'is', null)
         .order('end_date', ascending: true));
@@ -1695,6 +1707,7 @@ class TrainerService {
         .from('athletes')
         .select('id')
         .eq('trainer_id', trainerId)
+        .eq('is_self', false)
         .limit(1);
     final routines = await _client
         .from('routines')
@@ -2303,6 +2316,7 @@ class TrainerService {
         .from('athletes')
         .select('id, name, next_renewal_date, last_fee_notified_at, monthly_fee')
         .eq('trainer_id', trainerId)
+        .eq('is_self', false)
         .order('name', ascending: true);
 
     // 2. Payments recorded in the current calendar month for this trainer.
@@ -2464,6 +2478,7 @@ class TrainerService {
         .from('athletes')
         .select('id, name, next_renewal_date, last_fee_notified_at, user_id')
         .eq('trainer_id', trainerId)
+        .eq('is_self', false)
         .not('next_renewal_date', 'is', null)
         .gte('next_renewal_date', todayStr)
         .lte('next_renewal_date', limitStr)

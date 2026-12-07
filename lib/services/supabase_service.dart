@@ -113,7 +113,8 @@ class SupabaseService {
     final response = await _client
         .from('athletes')
         .select('id')
-        .eq('trainer_id', trainerId);
+        .eq('trainer_id', trainerId)
+        .eq('is_self', false);
     return response.length;
   }
 

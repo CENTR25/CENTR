@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07 — Martu screens: finished workout, check-in recap + feedback, Mi entrenamiento
+
+- Student "Entrenamiento finalizado" redesigned: week ring (días), day title, minutes, kg lifted vs last week, exercise list, Compartir.
+- Trainer Progreso tab: "Recap de <mes>" banner → Recap del mes (adherence, weight, load records, days without training, load progress, before/after). Mark reviewed + send feedback (`review_check_in` RPC); students see the feedback on the check-in photo and history. `add_check_in_review.sql` (applied).
+- Trainer home "Mis alumnos | Mi entrenamiento" toggle: trainers train themselves through a self athlete row excluded from student counts/lists/caps/notifications. `add_trainer_self_athlete.sql` (applied). See ADRs.
+
 ## 2026-12-04 — Gym role (Gimnasio) + profes de sala + gym dashboard
 
 New `gym` profile: gyms invite profes de sala (trainers linked by `trainers.gym_id`), see all their students read-only, reassign students between profes and get an activity dashboard (activos hoy/7 días, entrenamientos por día, horarios y días pico, actividad por profe, alumnos sin entrenar). Admin → Gimnasios creates gyms and sets the student cap; profes de sala skip trainer billing UI and share the gym's cap. Schema `add_gym_role.sql` (applied), admin-auth `create_gym` / `create_gym_trainer` / `resend_invitation`. Also: AuthNotifier no longer throws after dispose on login; AdminCard ink fix. See ADR "Gym role".

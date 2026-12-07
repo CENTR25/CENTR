@@ -444,3 +444,32 @@ Alan's "Noviembre observaciones" (14 items). Shipped all non-MP, non-design-bloc
 - Daily SECURITY DEFINER job `activate_scheduled_plannings()` deactivates older active blocks once a newer one has started, so history stays clean. Scheduled blocks can be cancelled (deleted) before they start.
 
 **Consequences:** Every reader of the "active routine" must use `currentBlock()` / `start_date <= today` (student detail, gym detail, trainer stats, in-person session picker); `routine_detail_screen` still counts scheduled students as assigned. When a phase was pre-scheduled, the old block is deactivated at 00:05 before the 08:00 "planificación finalizada" job runs, so no end-of-phase notification is sent for it (the next phase is already planned).
+
+## ADR-0XX: Trainer self-training via a self athlete row
+
+**Status:** Accepted (2026-12-07). Migration `add_trainer_self_athlete.sql` applied to prod.
+
+**Context:** Martu's redesign adds a "Mis alumnos | Mi entrenamiento" toggle to the trainer home; "Mi entrenamiento" is the student home for the trainer themself. Trainers had no athlete row, so they could not own routines, workouts, check-ins or weight logs.
+
+**Decision:**
+- Each trainer gets at most one `athletes` row with `is_self = true`, `user_id` = the trainer's auth user, `trainer_id` = their own trainer id (partial unique index). Created lazily by the SECURITY DEFINER RPC `ensure_my_self_athlete()` (caller identity only).
+- The whole student flow is reused unchanged: student-own RLS keys on `private.my_athlete_id()` (role-agnostic) and trainer writes on `trains_athlete`, so no policy changes were needed.
+- Guard trigger `guard_athlete_is_self`: `is_self` only valid when the row's user is that trainer's user, immutable, and the self row cannot change trainer (stops hiding real students from the cap).
+- The self row is excluded from everything that counts, lists or notifies students: plan/gym caps (`enforce_max_students`), workout-completed and planning-finished notifications, gym read access (`gym_trains_athlete`), gym/admin metrics, `trainer_stats`/`athlete_rankings`, client student lists/stats/finance/plannings, `mp-subscribe` roster check, and `admin-auth delete_student` refuses it.
+- The trainer assigns themself routines and meal plans from the Mi entrenamiento tab through the existing assign sheets.
+
+**Consequences:** Any new query over a trainer's students must filter `is_self = false`. A user cannot be both a trainer and another trainer's student (athletes.user_id is unique).
+
+## ADR-0XX: Check-in review and trainer feedback
+
+**Status:** Accepted (2026-12-07). Migration `add_check_in_review.sql` applied to prod.
+
+**Context:** Martu's "Recap del mes" screen lets the trainer mark a check-in reviewed and send feedback; Alan wants the student to see that feedback when opening the check-in photo.
+
+**Decision:**
+- New `check_ins` columns `reviewed_at`, `reviewed_by`, `trainer_feedback`, `feedback_at`, written only by the SECURITY DEFINER RPC `review_check_in(id, feedback)` (owning trainer or admin; feedback trimmed, max 2000 chars; notifies the student in the same transaction).
+- Table-level INSERT/UPDATE on `check_ins` was revoked from `authenticated`/`anon` and re-granted on the 7 pre-existing columns only, because the student policy is FOR ALL and students and trainers share a DB role.
+- Existing check-ins were backfilled as reviewed. "Por revisar" now also counts a latest check-in with `reviewed_at` null.
+- The recap covers the period between the previous and the latest check-in (computed client-side in `lib/core/utils/check_in_recap.dart`).
+
+**Consequences:** Any future client-writable `check_ins` column needs an explicit column grant.

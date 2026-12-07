@@ -194,14 +194,19 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     _startInitialCountdown();
 
     // Mark this workout as in progress so the home screen can offer to resume
-    // it until it's completed.
-    ref.read(activeWorkoutProvider.notifier).start(
-          ActiveWorkout(
-            routineId: widget.routine['id'].toString(),
-            dayNumber: widget.dayNumber,
-            routineName: (widget.routine['name'] as String?) ?? '',
-          ),
-        );
+    // it until it's completed. Deferred past the first frame: start() sets the
+    // provider synchronously, and doing that inside initState marks listeners
+    // (the home resume row) dirty mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(activeWorkoutProvider.notifier).start(
+            ActiveWorkout(
+              routineId: widget.routine['id'].toString(),
+              dayNumber: widget.dayNumber,
+              routineName: (widget.routine['name'] as String?) ?? '',
+            ),
+          );
+    });
 
     WidgetsBinding.instance.addObserver(this);
     NotificationService().init();

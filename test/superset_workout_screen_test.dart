@@ -105,6 +105,48 @@ void main() {
     return fake;
   }
 
+  testWidgets('opening the workout marks it active without dirtying a listener mid-build',
+      (tester) async {
+    final fake = _FakeStudentService();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [studentServiceProvider.overrideWithValue(fake)],
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            // Stands in for the home "Entrenamiento en curso" row.
+            body: Consumer(
+              builder: (_, ref, __) => Text(
+                  ref.watch(activeWorkoutProvider)?.routineId ?? 'idle'),
+            ),
+            floatingActionButton: FloatingActionButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => WorkoutSessionScreen(
+                  routine: const {'id': 'routine-1', 'name': 'R'},
+                  exercises: [_ex('a', 0, 'Press banca')],
+                  dayNumber: 1,
+                ),
+              )),
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(find.text('idle'), findsOneWidget);
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 500));
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
+    expect(container.read(activeWorkoutProvider)?.routineId, 'routine-1');
+    // Drain the 3-2-1 countdown timers.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('superset shows both exercises and one button logs both',
       (tester) async {
     tester.view.physicalSize = const Size(900, 3000);

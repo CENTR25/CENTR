@@ -59,9 +59,8 @@ class ActiveWorkoutNotifier extends StateNotifier<ActiveWorkout?> {
   /// value before any async gap, there is no window where `start()` could
   /// overwrite a null set by `finish()`.
   ///
-  /// The initial call still arrives in a post-build microtask because
-  /// `ref.read(...).start(...)` is invoked from `initState` via an unawaited
-  /// future — the await inside the method body is what yields past the build.
+  /// Because `state` is set synchronously, never call this during a build or
+  /// from `initState`: the session screen defers it with a post-frame callback.
   Future<void> start(ActiveWorkout workout) async {
     state = workout;
     final prefs = await SharedPreferences.getInstance();

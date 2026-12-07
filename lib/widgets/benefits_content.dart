@@ -393,6 +393,46 @@ String _categoryDisplayLabel(String? slug) {
   }
 }
 
+/// Discount badge text. A bare number ("15") is shown as "15% OFF".
+String? _discountBadgeText(AffiliatedBrand brand) {
+  final raw = brand.discountLabel?.trim();
+  if (raw == null || raw.isEmpty) return null;
+  return RegExp(r'^\d+([.,]\d+)?$').hasMatch(raw) ? '$raw% OFF' : raw;
+}
+
+/// Muted body text: benefit description, else banner text.
+String? _brandBodyText(AffiliatedBrand brand) {
+  for (final t in [brand.benefitDescription, brand.bannerText]) {
+    if (t != null && t.trim().isNotEmpty) return t.trim();
+  }
+  return null;
+}
+
+class _DiscountBadge extends StatelessWidget {
+  final String text;
+  const _DiscountBadge(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: RedesignColors.actionPrimary.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(RedesignRadius.buttonSm),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontFamily: 'Metropolis',
+          color: RedesignColors.actionPrimary,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
 class _BrandCard extends StatelessWidget {
   final AffiliatedBrand brand;
   final void Function(String? url) onOpenUrl;
@@ -401,18 +441,9 @@ class _BrandCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // "Categoría • Nombre de marca" subtitle — category portion only when set.
     final categoryLabel = _categoryDisplayLabel(brand.category);
-    final subtitleText = categoryLabel.isNotEmpty
-        ? '$categoryLabel • ${brand.name}'
-        : brand.name;
-
-    // Big headline: prefer discountLabel, fall back to benefitDescription, then name.
-    final headlineText = brand.discountLabel?.isNotEmpty == true
-        ? brand.discountLabel!
-        : (brand.benefitDescription?.isNotEmpty == true
-              ? brand.benefitDescription!
-              : brand.name);
+    final badge = _discountBadgeText(brand);
+    final body = _brandBodyText(brand);
 
     return Container(
       width: double.infinity,
@@ -438,9 +469,9 @@ class _BrandCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Big bold discount headline (discountLabel > benefitDescription > name)
+                    // Brand name as the title
                     Text(
-                      headlineText,
+                      brand.name,
                       style: const TextStyle(
                         fontFamily: 'Metropolis',
                         color: Colors.white,
@@ -451,35 +482,21 @@ class _BrandCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    // Muted description line (benefitDescription, only when
-                    // discountLabel is also set — otherwise it was used above).
-                    if (brand.discountLabel?.isNotEmpty == true &&
-                        brand.benefitDescription?.isNotEmpty == true) ...[
-                      const SizedBox(height: 4),
+                    if (categoryLabel.isNotEmpty) ...[
+                      const SizedBox(height: 2),
                       Text(
-                        brand.benefitDescription!,
+                        categoryLabel,
                         style: const TextStyle(
                           fontFamily: 'Metropolis',
                           color: RedesignColors.primario300,
                           fontSize: 12,
-                          height: 1.4,
+                          fontWeight: FontWeight.w500,
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                    ] else if (brand.bannerText?.isNotEmpty == true) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        brand.bannerText!,
-                        style: const TextStyle(
-                          fontFamily: 'Metropolis',
-                          color: RedesignColors.primario300,
-                          fontSize: 12,
-                          height: 1.4,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    ],
+                    if (badge != null) ...[
+                      const SizedBox(height: 8),
+                      _DiscountBadge(badge),
                     ],
                   ],
                 ),
@@ -500,17 +517,19 @@ class _BrandCard extends StatelessWidget {
             ],
           ),
 
-          // ── Subtitle: Categoría • Nombre de marca ──────────────────────
-          const SizedBox(height: 10),
-          Text(
-            subtitleText,
-            style: const TextStyle(
-              fontFamily: 'Metropolis',
-              color: RedesignColors.primario300,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
+          // ── Description body ───────────────────────────────────────────
+          if (body != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              body,
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.primario300,
+                fontSize: 13,
+                height: 1.4,
+              ),
             ),
-          ),
+          ],
 
           // ── Action buttons — full-width, stacked ───────────────────────
           if (brand.hasWebsite || brand.hasInstagram) ...[
@@ -588,11 +607,7 @@ class _BrandGridCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final categoryLabel = _categoryDisplayLabel(brand.category);
-    final headlineText = brand.discountLabel?.isNotEmpty == true
-        ? brand.discountLabel!
-        : (brand.benefitDescription?.isNotEmpty == true
-              ? brand.benefitDescription!
-              : brand.name);
+    final badge = _discountBadgeText(brand);
     // Primary tap target: website first, then Instagram.
     final primaryUrl = brand.hasWebsite
         ? brand.websiteUrl
@@ -612,7 +627,7 @@ class _BrandGridCard extends StatelessWidget {
             _IconTile(brand: brand),
             const SizedBox(height: 12),
             Text(
-              headlineText,
+              brand.name,
               style: const TextStyle(
                 fontFamily: 'Metropolis',
                 color: Colors.white,
@@ -623,20 +638,24 @@ class _BrandGridCard extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(height: 4),
-            Text(
-              categoryLabel.isNotEmpty
-                  ? '$categoryLabel • ${brand.name}'
-                  : brand.name,
-              style: const TextStyle(
-                fontFamily: 'Metropolis',
-                color: RedesignColors.primario300,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+            if (categoryLabel.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                categoryLabel,
+                style: const TextStyle(
+                  fontFamily: 'Metropolis',
+                  color: RedesignColors.primario300,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            ],
+            if (badge != null) ...[
+              const SizedBox(height: 8),
+              _DiscountBadge(badge),
+            ],
             const Spacer(),
             if (brand.discountCode?.isNotEmpty == true)
               Text(

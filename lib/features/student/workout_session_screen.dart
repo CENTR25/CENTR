@@ -14,6 +14,9 @@ import 'exercise_detail_screen.dart';
 import 'student_meal_plan_screen.dart';
 import 'student_workout_history_screen.dart';
 import 'widgets/student_bottom_nav.dart';
+import 'widgets/workout_summary_view.dart';
+import '../../core/utils/billing_format.dart' show asStr;
+import '../../core/utils/workout_summary.dart';
 
 const _monthAbbr = [
   'ene', 'feb', 'mar', 'abr', 'may', 'jun',
@@ -1870,98 +1873,44 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   // ── Summary ────────────────────────────────────────────────────────────────
 
   Widget _buildSummaryView() {
-    final totalTime = _completedElapsed ?? _totalElapsed;
-    final restTime = _completedRestTime ?? _totalRestTime;
-    final workoutTime = totalTime - restTime;
+    final rows = <SummaryExercise>[];
+    for (final exIdx in _visitOrder) {
+      final w = _recordedWeights[exIdx] ?? const <int, double>{};
+      final r = _recordedReps[exIdx] ?? const <int, int>{};
+      if (w.isEmpty && r.isEmpty) continue;
+      final ex = _orderedExercises[exIdx]['exercises'];
+      rows.add(SummaryExercise(
+        exerciseId: ex is Map ? asStr(ex['id']) : null,
+        name: (ex is Map ? asStr(ex['name']) : null) ?? 'Ejercicio',
+        sets: w.length > r.length ? w.length : r.length,
+        reps: modeReps(r.values),
+        topKg: w.isEmpty ? null : w.values.reduce((a, b) => a > b ? a : b),
+      ));
+    }
 
-    return Scaffold(
-      backgroundColor: RedesignColors.background,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 88,
-                height: 88,
-                decoration: const BoxDecoration(
-                  color: RedesignColors.secundario900,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.emoji_events_rounded,
-                    size: 48, color: RedesignColors.actionPrimary),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                '¡Entrenamiento completado!',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Metropolis',
-                  color: RedesignColors.primario50,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                widget.routine['title'] ?? 'Rutina',
-                style: const TextStyle(
-                  fontFamily: 'Metropolis',
-                  color: RedesignColors.primario300,
-                  fontSize: 16,
-                ),
-              ),
-              const SizedBox(height: 40),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _SummaryStat(
-                      icon: Icons.timer_outlined,
-                      value: _formatDuration(totalTime),
-                      label: 'Tiempo total'),
-                  _SummaryStat(
-                      icon: Icons.fitness_center_rounded,
-                      value: _formatDuration(workoutTime),
-                      label: 'Ejercicio'),
-                  _SummaryStat(
-                      icon: Icons.pause_circle_outline_rounded,
-                      value: _formatDuration(restTime),
-                      label: 'Descansos'),
-                ],
-              ),
-              const SizedBox(height: 40),
-              ElevatedButton(
-                onPressed: () =>
-                    Navigator.of(context).popUntil((route) => route.isFirst),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: RedesignColors.actionPrimary,
-                  foregroundColor: RedesignColors.onActionPrimary,
-                  minimumSize: const Size(double.infinity, 54),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30)),
-                ),
-                child: const Text(
-                  'Finalizar',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: 'Metropolis',
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+    void finish() => Navigator.of(context).popUntil((route) => route.isFirst);
+
+    return WorkoutSummaryView(
+      routine: widget.routine,
+      dayNumber: widget.dayNumber,
+      startedAt: _startTime,
+      totalTime: _completedElapsed ?? _totalElapsed,
+      restTime: _completedRestTime ?? _totalRestTime,
+      exercises: rows,
+      onFinish: finish,
+      bottomNav: StudentBottomNav(
+        active: StudentNavTab.entrenar,
+        onInicioTap: finish,
+        onEntrenarTap: () {},
+        onNutricionTap: () {
+          final nav = Navigator.of(context);
+          nav.popUntil((route) => route.isFirst);
+          nav.push(MaterialPageRoute(
+            builder: (_) => const StudentMealPlanScreen(),
+          ));
+        },
       ),
     );
-  }
-
-  String _formatDuration(Duration duration) {
-    final minutes = duration.inMinutes;
-    final seconds = duration.inSeconds % 60;
-    return '${minutes}m ${seconds}s';
   }
 
   // ── Abandon dialog ─────────────────────────────────────────────────────────
@@ -2916,45 +2865,6 @@ class _ExitSerieRow extends StatelessWidget {
                 : RedesignColors.primario400,
             fontSize: 14,
             fontWeight: highlight ? FontWeight.w700 : FontWeight.w400,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SummaryStat extends StatelessWidget {
-  final IconData icon;
-  final String value;
-  final String label;
-
-  const _SummaryStat({
-    required this.icon,
-    required this.value,
-    required this.label,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Icon(icon, size: 30, color: RedesignColors.actionPrimary),
-        const SizedBox(height: 8),
-        Text(
-          value,
-          style: const TextStyle(
-            fontFamily: 'Metropolis',
-            color: RedesignColors.primario50,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        Text(
-          label,
-          style: const TextStyle(
-            fontFamily: 'Metropolis',
-            color: RedesignColors.primario400,
-            fontSize: 12,
           ),
         ),
       ],

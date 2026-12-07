@@ -44,6 +44,7 @@ import '../../../services/billing_service.dart';
 import '../../../models/billing_subscription.dart';
 import '../shared/redesign_toast.dart';
 import 'widgets/trainer_bottom_nav.dart';
+import 'trainer_my_training_view.dart';
 
 class TrainerDashboardScreen extends ConsumerStatefulWidget {
   const TrainerDashboardScreen({super.key});
@@ -122,6 +123,8 @@ class _HomeView extends ConsumerStatefulWidget {
 }
 
 class _HomeViewState extends ConsumerState<_HomeView> {
+  bool _myTraining = false;
+
   @override
   void initState() {
     super.initState();
@@ -251,6 +254,19 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             ),
           ),
 
+          // "Mis alumnos | Mi entrenamiento": the trainer trains themself with
+          // the student-side screens on their own is_self athlete row.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+            child: HomeModeToggle(
+              myTraining: _myTraining,
+              onChanged: (v) => setState(() => _myTraining = v),
+            ),
+          ),
+
+          if (_myTraining)
+            const TrainerMyTrainingView()
+          else
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 130),
             child: Column(
@@ -1895,11 +1911,17 @@ class _NovedadRow extends ConsumerWidget {
 
 /// "Por revisar" = student with a pending check-in: never checked in, or the
 /// per-student schedule (interval + anchor, see check_in_schedule.dart) has a
-/// due date without a check-in. Shared by the home stat count, the summary
+/// due date without a check-in, or whose latest check-in the trainer has not
+/// marked reviewed yet (getMyStudents attaches latest_check_in_id /
+/// latest_check_in_reviewed_at). Shared by the home stat count, the summary
 /// card and the list it opens so they can't drift.
 bool _isPendingReview(Map<String, dynamic> s) {
   final last = _lastCheckIn(s);
   if (last == null) return true;
+  if (s['latest_check_in_id'] != null &&
+      s['latest_check_in_reviewed_at'] == null) {
+    return true;
+  }
   return checkInScheduleForAthlete(s, lastCheckIn: last, today: DateTime.now())
       .isPending;
 }

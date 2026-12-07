@@ -671,6 +671,7 @@ class StudentService {
         .from('check_ins')
         .select(
           'id, created_at, photo_url, photo_urls, comment, assigned_date, '
+          'trainer_feedback, feedback_at, '
           'check_in_photos(id, photo_url, order_index)',
         )
         .eq('user_id', userId)
@@ -876,10 +877,12 @@ class StudentService {
     try {
       final athlete = await _client
           .from('athletes')
-          .select('user_id, trainer_id, name')
+          .select('user_id, trainer_id, name, is_self')
           .eq('id', athleteId)
           .maybeSingle();
       if (athlete == null) return;
+      // A trainer training themself ("Mi entrenamiento") is not notified.
+      if (athlete['is_self'] == true) return;
 
       final trainerRecordId = athlete['trainer_id'] as String?;
       if (trainerRecordId == null) return;
@@ -938,6 +941,49 @@ class StudentService {
         .maybeSingle();
 
     return response;
+  }
+
+  /// Read-only context for the workout-finished summary: the routine days
+  /// already completed since [weekStart] (local Monday) and the previous
+  /// completed session of the same routine day that started before
+  /// [before] (null if none).
+  Future<({List<int> weekDays, Map<String, dynamic>? previous})>
+      getWorkoutSummaryContext({
+    required String routineId,
+    required int dayNumber,
+    required DateTime weekStart,
+    required DateTime before,
+  }) async {
+    final athleteId = await _getAthleteId();
+    if (athleteId == null) return (weekDays: <int>[], previous: null);
+
+    final week = await _client
+        .from('workout_sessions')
+        .select('day_number')
+        .eq('athlete_id', athleteId)
+        .eq('routine_id', routineId)
+        .eq('is_completed', true)
+        .gte('started_at', weekStart.toUtc().toIso8601String())
+        .order('started_at', ascending: false)
+        .limit(50);
+    final prev = await _client
+        .from('workout_sessions')
+        .select('set_logs, started_at')
+        .eq('athlete_id', athleteId)
+        .eq('routine_id', routineId)
+        .eq('day_number', dayNumber)
+        .eq('is_completed', true)
+        .lt('started_at', before.toUtc().toIso8601String())
+        .order('started_at', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return (
+      weekDays: [
+        for (final r in week)
+          if (r['day_number'] is num) (r['day_number'] as num).toInt(),
+      ],
+      previous: prev,
+    );
   }
 
   /// Get the last N completed workout sessions for a routine across ALL days.

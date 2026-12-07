@@ -45,6 +45,14 @@ class TrainerService {
   /// Public accessor for the current trainer's `trainers.id` (UI ownership checks).
   Future<String?> getTrainerId() => _getTrainerId();
 
+  /// The trainer's own "Mi entrenamiento" athlete id (athletes.is_self row).
+  /// Created lazily server-side by the SECURITY DEFINER RPC
+  /// ensure_my_self_athlete (see add_trainer_self_athlete.sql).
+  Future<String> ensureMySelfAthlete() async {
+    final id = await _client.rpc('ensure_my_self_athlete');
+    return id as String;
+  }
+
   // ==================== PREFERENCES ====================
 
   /// Get the current trainer's default rest (seconds) for new exercises.
@@ -159,12 +167,58 @@ class TrainerService {
         .from('athletes')
         .select('*, profiles(*), streaks(*)')
         .eq('trainer_id', trainerId)
+        // The trainer's own "Mi entrenamiento" row is not a student.
+        .eq('is_self', false)
         .order('created_at', ascending: false);
 
     debugPrint('📦 getMyStudents RAW response: $response');
     debugPrint('✅ getMyStudents: Encontrados ${response.length} alumnos');
 
-    return List<Map<String, dynamic>>.from(response);
+    final students = List<Map<String, dynamic>>.from(response);
+    await _attachLatestCheckInReview(students);
+    return students;
+  }
+
+  /// Adds `latest_check_in_id` / `latest_check_in_reviewed_at` to each student
+  /// so the dashboard can flag "latest check-in not reviewed yet". check_ins
+  /// keys on the profile user_id (not athlete_id) so it is a separate read,
+  /// limited to the last 60 days (older check-ins never count as pending).
+  /// Best-effort: on failure students simply keep the schedule-only rule.
+  Future<void> _attachLatestCheckInReview(
+    List<Map<String, dynamic>> students,
+  ) async {
+    final userIds = students
+        .map((s) => s['user_id'] as String?)
+        .whereType<String>()
+        .toList();
+    if (userIds.isEmpty) return;
+    try {
+      final since = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(days: 60))
+          .toIso8601String();
+      final rows = await _client
+          .from('check_ins')
+          .select('id, user_id, created_at, reviewed_at')
+          .inFilter('user_id', userIds)
+          .gte('created_at', since)
+          .order('created_at', ascending: false)
+          .limit(5000);
+      final latestByUser = <String, Map<String, dynamic>>{};
+      for (final r in rows as List) {
+        final m = Map<String, dynamic>.from(r as Map);
+        // Newest first: first row seen per user is their latest check-in.
+        latestByUser.putIfAbsent(m['user_id'] as String, () => m);
+      }
+      for (final s in students) {
+        final latest = latestByUser[s['user_id']];
+        if (latest == null) continue;
+        s['latest_check_in_id'] = latest['id'];
+        s['latest_check_in_reviewed_at'] = latest['reviewed_at'];
+      }
+    } catch (e) {
+      debugPrint('⚠️ _attachLatestCheckInReview failed: $e');
+    }
   }
 
   /// Fires the one-time `first_student` marketing event.
@@ -250,6 +304,7 @@ class TrainerService {
           .from('check_ins')
           .select(
             'id, created_at, photo_url, photo_urls, comment, assigned_date, '
+            'reviewed_at, trainer_feedback, feedback_at, '
             'check_in_photos(id, photo_url, order_index)',
           )
           .eq('user_id', userId)
@@ -1081,6 +1136,8 @@ class TrainerService {
       if (trainerId == null) return {'blocks': [], 'sessions': []};
       query = query.eq('athletes.trainer_id', trainerId);
     }
+    // Never list the trainer's own self athlete as a student's planning.
+    query = query.eq('athletes.is_self', false);
     final blocks = _withReviewNote(await query
         .not('end_date', 'is', null)
         .order('end_date', ascending: true));
@@ -1695,6 +1752,7 @@ class TrainerService {
         .from('athletes')
         .select('id')
         .eq('trainer_id', trainerId)
+        .eq('is_self', false)
         .limit(1);
     final routines = await _client
         .from('routines')
@@ -2145,6 +2203,37 @@ class TrainerService {
         .eq('id', checkInId);
   }
 
+  /// Mark a check-in as reviewed (idempotent). Goes through the
+  /// review_check_in RPC: reviewed_* columns are not client-writable.
+  Future<void> markCheckInReviewed(String checkInId) async {
+    await _client.rpc('review_check_in', params: {
+      'p_check_in_id': checkInId,
+      'p_feedback': null,
+    });
+  }
+
+  /// Save feedback the student sees on this check-in. Also marks it reviewed
+  /// and notifies the student (all done server-side by the RPC).
+  Future<void> sendCheckInFeedback(String checkInId, String feedback) async {
+    await _client.rpc('review_check_in', params: {
+      'p_check_in_id': checkInId,
+      'p_feedback': feedback,
+    });
+  }
+
+  /// exercise_id -> name for the recap's load rows.
+  Future<Map<String, String>> getExerciseNames(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final rows = await _client
+        .from('exercises')
+        .select('id, name')
+        .inFilter('id', ids);
+    return {
+      for (final r in rows as List)
+        r['id'] as String: (r['name'] as String?) ?? 'Ejercicio',
+    };
+  }
+
   /// Log an in-person session the athlete didn't record.
   Future<void> createInPersonSession({
     required String athleteId,
@@ -2303,6 +2392,7 @@ class TrainerService {
         .from('athletes')
         .select('id, name, next_renewal_date, last_fee_notified_at, monthly_fee')
         .eq('trainer_id', trainerId)
+        .eq('is_self', false)
         .order('name', ascending: true);
 
     // 2. Payments recorded in the current calendar month for this trainer.
@@ -2464,6 +2554,7 @@ class TrainerService {
         .from('athletes')
         .select('id, name, next_renewal_date, last_fee_notified_at, user_id')
         .eq('trainer_id', trainerId)
+        .eq('is_self', false)
         .not('next_renewal_date', 'is', null)
         .gte('next_renewal_date', todayStr)
         .lte('next_renewal_date', limitStr)

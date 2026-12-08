@@ -8,6 +8,7 @@ import '../../core/constants/meal_times.dart';
 import '../../core/utils/meal_macros.dart';
 import '../../services/trainer_service.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/collapsible_note_text.dart';
 import '../shared/redesign_toast.dart';
 import 'banco_alimentos_screen.dart';
 import 'food_edit_sheet.dart' show confirmDestructive;
@@ -676,8 +677,8 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                               color: RedesignColors.secundario300, size: 16),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              planNote,
+                            child: CollapsibleNoteText(
+                              text: planNote,
                               style: RedesignType.label.copyWith(
                                   color: RedesignColors.primario50),
                             ),

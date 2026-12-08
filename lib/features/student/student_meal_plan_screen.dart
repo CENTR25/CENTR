@@ -6,6 +6,7 @@ import '../../core/theme/theme_redesign.dart';
 import '../../core/utils/meal_macros.dart';
 import '../../services/student_service.dart';
 import 'student_training_nav.dart';
+import '../../widgets/collapsible_note_text.dart';
 import 'widgets/student_bottom_nav.dart';
 
 /// Student "Mi plan alimenticio" — PRGS navy/teal redesign (Figma 291:2478 /
@@ -181,26 +182,17 @@ class _Header extends StatelessWidget {
 // Day pills (Día 1..N)
 // ---------------------------------------------------------------------------
 
-/// Trainer's plan note. Long notes used to push the meals list off-screen,
-/// so it is clamped to [_collapsedLines] with a "Ver más / Ver menos" toggle
-/// (the toggle only appears when the text actually overflows).
-class _NoteCard extends StatefulWidget {
+/// Trainer's plan note; long notes collapse via [CollapsibleNoteText].
+class _NoteCard extends StatelessWidget {
   final String text;
   const _NoteCard({required this.text});
 
-  @override
-  State<_NoteCard> createState() => _NoteCardState();
-}
-
-class _NoteCardState extends State<_NoteCard> {
-  static const _collapsedLines = 3;
   static const _style = TextStyle(
     fontFamily: 'Metropolis',
     color: RedesignColors.primario100,
     fontSize: 14,
     height: 1.3,
   );
-  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -221,46 +213,7 @@ class _NoteCardState extends State<_NoteCard> {
                 size: 18, color: RedesignColors.secundario300),
             const SizedBox(width: 10),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final painter = TextPainter(
-                    text: TextSpan(text: widget.text, style: _style),
-                    maxLines: _collapsedLines,
-                    textDirection: Directionality.of(context),
-                    textScaler: MediaQuery.textScalerOf(context),
-                  )..layout(maxWidth: constraints.maxWidth);
-                  final overflows = painter.didExceedMaxLines;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.text,
-                        style: _style,
-                        maxLines: _expanded ? null : _collapsedLines,
-                        overflow: _expanded
-                            ? TextOverflow.visible
-                            : TextOverflow.ellipsis,
-                      ),
-                      if (overflows)
-                        InkWell(
-                          onTap: () => setState(() => _expanded = !_expanded),
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              _expanded ? 'Ver menos' : 'Ver más',
-                              style: const TextStyle(
-                                fontFamily: 'Metropolis',
-                                color: RedesignColors.secundario300,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
+              child: CollapsibleNoteText(text: text, style: _style),
             ),
           ],
         ),

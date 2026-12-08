@@ -181,9 +181,26 @@ class _Header extends StatelessWidget {
 // Day pills (Día 1..N)
 // ---------------------------------------------------------------------------
 
-class _NoteCard extends StatelessWidget {
+/// Trainer's plan note. Long notes used to push the meals list off-screen,
+/// so it is clamped to [_collapsedLines] with a "Ver más / Ver menos" toggle
+/// (the toggle only appears when the text actually overflows).
+class _NoteCard extends StatefulWidget {
   final String text;
   const _NoteCard({required this.text});
+
+  @override
+  State<_NoteCard> createState() => _NoteCardState();
+}
+
+class _NoteCardState extends State<_NoteCard> {
+  static const _collapsedLines = 3;
+  static const _style = TextStyle(
+    fontFamily: 'Metropolis',
+    color: RedesignColors.primario100,
+    fontSize: 14,
+    height: 1.3,
+  );
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -204,14 +221,45 @@ class _NoteCard extends StatelessWidget {
                 size: 18, color: RedesignColors.secundario300),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                text,
-                style: const TextStyle(
-                  fontFamily: 'Metropolis',
-                  color: RedesignColors.primario100,
-                  fontSize: 14,
-                  height: 1.3,
-                ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final painter = TextPainter(
+                    text: TextSpan(text: widget.text, style: _style),
+                    maxLines: _collapsedLines,
+                    textDirection: Directionality.of(context),
+                    textScaler: MediaQuery.textScalerOf(context),
+                  )..layout(maxWidth: constraints.maxWidth);
+                  final overflows = painter.didExceedMaxLines;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.text,
+                        style: _style,
+                        maxLines: _expanded ? null : _collapsedLines,
+                        overflow: _expanded
+                            ? TextOverflow.visible
+                            : TextOverflow.ellipsis,
+                      ),
+                      if (overflows)
+                        InkWell(
+                          onTap: () => setState(() => _expanded = !_expanded),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              _expanded ? 'Ver menos' : 'Ver más',
+                              style: const TextStyle(
+                                fontFamily: 'Metropolis',
+                                color: RedesignColors.secundario300,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ],

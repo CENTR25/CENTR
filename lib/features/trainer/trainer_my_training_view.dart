@@ -144,7 +144,7 @@ class TrainerMyTrainingView extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const StudentHomeSections(),
+              const StudentHomeSections(trainerSelf: true),
               const SizedBox(height: 28),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 22),

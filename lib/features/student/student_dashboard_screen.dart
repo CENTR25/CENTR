@@ -123,8 +123,13 @@ class _HomeContent extends ConsumerWidget {
 /// The student home below the header: Seguimiento card, cycle cards, workout
 /// in progress, quick actions, Recetario and Novedades. Non-scrolling so it can
 /// be embedded in the student home and in the trainer's "Mi entrenamiento" tab.
+///
+/// [trainerSelf] is the trainer's own-training mode: the check-in/tracking
+/// card, quick actions and Novedades are hidden (a coach doesn't do check-ins
+/// and the stack was too long to scroll).
 class StudentHomeSections extends ConsumerWidget {
-  const StudentHomeSections({super.key});
+  final bool trainerSelf;
+  const StudentHomeSections({super.key, this.trainerSelf = false});
 
   static const double _hPad = 22;
 
@@ -134,6 +139,7 @@ class StudentHomeSections extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Seguimiento card
+        if (!trainerSelf)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: _hPad),
           child: Consumer(
@@ -170,9 +176,10 @@ class StudentHomeSections extends ConsumerWidget {
           },
         ),
 
-        const SizedBox(height: 32),
+        if (!trainerSelf) const SizedBox(height: 32),
 
         // Quick actions (Check-in · Peso · Suplementos · Beneficios)
+        if (!trainerSelf)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: _hPad),
           child: Row(
@@ -262,10 +269,11 @@ class StudentHomeSections extends ConsumerWidget {
           ),
         ],
 
-        const SizedBox(height: 32),
-
         // Novedades
-        const _NovedadesSection(),
+        if (!trainerSelf) ...[
+          const SizedBox(height: 32),
+          const _NovedadesSection(),
+        ],
       ],
     );
   }

@@ -330,7 +330,7 @@
               <li><img src="/landing/assets/check.svg" alt="" width="18" height="18">Planes de alimentación ilimitados</li>
               <li><img src="/landing/assets/check.svg" alt="" width="18" height="18">Todas las herramientas de PRGS</li>
             </ul>
-            <a href="/login" class="btn btn--outline btn--block">Elegí Standard</a>
+            <button type="button" class="btn btn--outline btn--block" data-checkout-plan="66761808-b8f9-4cc9-83c4-e320bfaad3b9" data-plan-name="Standard">Elegí Standard</button>
           </article>
           <article class="plan plan--featured">
             <div class="plan__tag"><span class="badge">Más elegido</span></div>
@@ -345,7 +345,7 @@
               <li><img src="/landing/assets/check.svg" alt="" width="18" height="18">Planes de alimentación ilimitados</li>
               <li><img src="/landing/assets/check.svg" alt="" width="18" height="18">Todas las herramientas de PRGS</li>
             </ul>
-            <a href="/login" class="btn btn--primary btn--block">Elegí Pro</a>
+            <button type="button" class="btn btn--primary btn--block" data-checkout-plan="a7a35aba-c153-4625-ba3c-c43ad34058fa" data-plan-name="Pro">Elegí Pro</button>
           </article>
           <article class="plan">
             <div class="plan__tag"><span class="plan__label">PARA CRECER EN GRANDE</span></div>
@@ -361,7 +361,7 @@
               <li><img src="/landing/assets/check.svg" alt="" width="18" height="18">Todas las herramientas de PRGS</li>
             </ul>
             <p class="plan__footnote">*Podés solicitar más alumnos.</p>
-            <a href="/login" class="btn btn--outline btn--block">Elegí Business</a>
+            <button type="button" class="btn btn--outline btn--block" data-checkout-plan="7158f9e0-d182-415d-b939-e07ccc112624" data-plan-name="Business">Elegí Business</button>
           </article>
         </div>
 
@@ -567,6 +567,29 @@
     </div>
   </footer>
 
+  <dialog class="checkout" id="checkout" aria-labelledby="checkout-title">
+    <form class="checkout__form" id="checkout-form" novalidate>
+      <button type="button" class="checkout__close" data-close aria-label="Cerrar">&times;</button>
+      <h3 class="checkout__title" id="checkout-title">Plan <span data-plan-label></span></h3>
+      <p class="checkout__lead">Pagás con Mercado Pago y te enviamos a tu mail el link para crear tu cuenta con el plan ya activo. Se renueva cada mes; podés cancelar cuando quieras.</p>
+      <label class="checkout__field">Nombre y apellido
+        <input name="name" type="text" autocomplete="name" required minlength="2" maxlength="120">
+      </label>
+      <label class="checkout__field">Email
+        <input name="email" type="email" autocomplete="email" required maxlength="254">
+        <small>Usá el mismo email de tu cuenta de Mercado Pago.</small>
+      </label>
+      <p class="checkout__error" role="alert" hidden></p>
+      <button type="submit" class="btn btn--primary btn--block">Ir a pagar</button>
+    </form>
+  </dialog>
+
+  <div class="checkout-ok" id="checkout-ok" role="status" hidden>
+    <strong>¡Gracias! Estamos confirmando tu pago.</strong>
+    <span>En unos minutos te llega un mail con el link para crear tu cuenta. Revisá también la carpeta de spam.</span>
+    <button type="button" class="checkout__close" aria-label="Cerrar">&times;</button>
+  </div>
+
   <script>
     // Menú mobile
     const toggle = document.querySelector('.menu-toggle');
@@ -632,6 +655,54 @@
           next.focus(); select(next);
         });
       });
+    })();
+
+    // Checkout: plan -> nombre + email -> Mercado Pago (cuenta se crea al confirmarse el pago)
+    (() => {
+      const FN = 'https://wtvjpxvcarclkxstmefr.supabase.co/functions/v1/mp-checkout';
+      const dlg = document.getElementById('checkout');
+      const form = document.getElementById('checkout-form');
+      const err = form.querySelector('.checkout__error');
+      const submit = form.querySelector('[type=submit]');
+      let planId = null;
+      document.querySelectorAll('[data-checkout-plan]').forEach(b => b.addEventListener('click', () => {
+        planId = b.dataset.checkoutPlan;
+        dlg.querySelector('[data-plan-label]').textContent = b.dataset.planName;
+        err.hidden = true;
+        dlg.showModal();
+      }));
+      dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+      dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!form.reportValidity()) return;
+        err.hidden = true;
+        submit.disabled = true;
+        submit.textContent = 'Conectando con Mercado Pago…';
+        try {
+          const res = await fetch(FN, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plan_id: planId, name: form.elements.namedItem('name').value, email: form.elements.namedItem('email').value }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.init_point) throw new Error(data.error || 'No pudimos iniciar el pago. Probá de nuevo.');
+          window.dataLayer && window.dataLayer.push({ event: 'begin_checkout', plan: dlg.querySelector('[data-plan-label]').textContent });
+          window.location.assign(data.init_point);
+        } catch (x) {
+          err.textContent = x.message;
+          err.hidden = false;
+          submit.disabled = false;
+          submit.textContent = 'Ir a pagar';
+        }
+      });
+      // Vuelta desde Mercado Pago
+      const ok = document.getElementById('checkout-ok');
+      if (new URLSearchParams(location.search).get('pago') === 'ok') {
+        ok.hidden = false;
+        history.replaceState(null, '', location.pathname + location.hash);
+      }
+      ok.querySelector('button').addEventListener('click', () => { ok.hidden = true; });
     })();
   </script>
   <script src="/landing/animations.js" defer></script>

@@ -1,13 +1,15 @@
 // Re-fetch-and-sync logic used by mp-webhook, mp-manage and mp-reconcile.
 // Rule: the MP API (queried with OUR token) is the only source of truth; webhook
 // bodies are never trusted. Rows with source = 'manual' are never modified.
-import { getAdmin, mpEnv } from "./http.ts";
-import { MpError, mp, mpId } from "./mp.ts";
+import { getAdmin, HttpError, mpEnv } from "./http.ts";
+import { issueInvite, provisionUser } from "./invite.ts";
+import { MpError, mp, mpId, safeInitPoint } from "./mp.ts";
 import {
   computeSubscriptionState,
   type ExistingSub,
   authorizedPaymentToRecord,
   isMpId,
+  isUuid,
   mapAuthorizedPayment,
   mapPaymentStatus,
   parseExternalReference,
@@ -22,6 +24,8 @@ export type SyncResult =
   | { result: "not_found" } // MP 404
   | { result: "unmatched" } // no row / unparseable external_reference
   | { result: "skipped_manual" }
+  | { result: "checkout_unpaid" } // landing checkout, no MP-confirmed payment yet
+  | { result: "checkout_review" } // landing checkout email already has an account
   | { result: "env_mismatch" }
   | { result: "unknown_status" };
 
@@ -90,7 +94,11 @@ export async function syncPreapproval(
 
   const ref = typeof pa.external_reference === "string" ? pa.external_reference : null;
   let row = await findRow(preapprovalId, ref);
-  if (!row && ref) row = await adoptRow(preapprovalId, ref);
+  if (!row && ref && ref.startsWith(CHECKOUT_PREFIX)) {
+    const claimed = await claimCheckout(preapprovalId, ref.slice(CHECKOUT_PREFIX.length), pa, opts.approvedPaymentAt ?? null);
+    if (typeof claimed === "string") return { result: claimed };
+    row = claimed;
+  } else if (!row && ref) row = await adoptRow(preapprovalId, ref);
   if (!row) return { result: "unmatched" };
   if (row.source === "manual") return { result: "skipped_manual" };
   if (row.mp_env && row.mp_env !== mpEnv()) return { result: "env_mismatch" };
@@ -398,4 +406,153 @@ export async function syncPayment(id: string): Promise<SyncResult> {
     raw: pay,
   });
   return res;
+}
+
+// ---------------------------------------------------------------------------
+// Landing pay-first checkout (mp-checkout). The visitor has no account yet, so
+// the preapproval carries external_reference "checkout:<mp_checkouts.id>".
+// The account is created ONLY once MP confirms a payment: then we provision
+// the trainer, email the first-login link and create the trainer_subscriptions
+// row, after which the normal sync above takes over (renewals included).
+// ---------------------------------------------------------------------------
+export const CHECKOUT_PREFIX = "checkout:";
+const CLAIM_LOCK_MS = 10 * 60_000;
+
+async function hasApprovedCharge(preapprovalId: string, pa: Row, approvedPaymentAt: string | null): Promise<boolean> {
+  if (approvedPaymentAt) return true;
+  const summarized = (pa.summarized ?? {}) as Row;
+  if (typeof summarized.last_charged_date === "string" || Number(summarized.charged_quantity) > 0) return true;
+  const res = await mp<Row>("GET", `/authorized_payments/search?preapproval_id=${mpId(preapprovalId)}`);
+  const results = Array.isArray(res?.results) ? (res.results as Row[]).slice(0, MAX_CHARGES) : [];
+  return results.some((ap) =>
+    (ap.preapproval_id == null || String(ap.preapproval_id) === preapprovalId) &&
+    authorizedPaymentToRecord(ap as Parameters<typeof authorizedPaymentToRecord>[0])?.outcome === "approved"
+  );
+}
+
+async function claimCheckout(
+  preapprovalId: string,
+  checkoutId: string,
+  pa: Row,
+  approvedPaymentAt: string | null,
+): Promise<Row | null | "checkout_unpaid" | "checkout_review"> {
+  if (!isUuid(checkoutId)) return null;
+  const admin = getAdmin();
+  const { data: co, error } = await admin.from("mp_checkouts").select("*").eq("id", checkoutId).maybeSingle();
+  if (error) throw new Error("db_select_failed");
+  if (!co || co.mp_env !== mpEnv()) return null;
+  if (co.mp_preapproval_id && co.mp_preapproval_id !== preapprovalId) return null;
+  if (co.status === "claimed") return await findRow(preapprovalId, CHECKOUT_PREFIX + checkoutId);
+  if (co.status === "needs_review") return "checkout_review";
+  if (co.status !== "pending" && co.status !== "claiming") return null;
+  if (String(pa.status) !== "authorized" || !(await hasApprovedCharge(preapprovalId, pa, approvedPaymentAt))) {
+    return "checkout_unpaid";
+  }
+
+  // Lock (pending -> claiming). A stale lock from a crashed attempt may be taken over.
+  const staleIso = new Date(Date.now() - CLAIM_LOCK_MS).toISOString();
+  const { data: locked } = await admin.from("mp_checkouts")
+    .update({ status: "claiming", mp_preapproval_id: preapprovalId })
+    .eq("id", co.id)
+    .or(`status.eq.pending,and(status.eq.claiming,updated_at.lt."${staleIso}")`)
+    .select("id");
+  if (!locked?.length) throw new Error("checkout_busy"); // transient: MP retries
+
+  const release = (status: "pending" | "needs_review") =>
+    admin.from("mp_checkouts").update({ status }).eq("id", co.id).eq("status", "claiming");
+
+  try {
+    const { data: plan } = await admin.from("subscription_plans").select("id, name").eq("id", co.plan_id).maybeSingle();
+    if (!plan) throw new Error("checkout_plan_missing");
+
+    // Never attach a payment to an existing account by email: an admin reviews it.
+    const { data: existing } = await admin.from("profiles").select("id").eq("email", co.email).maybeSingle();
+    if (existing) {
+      await release("needs_review");
+      console.warn("checkout_needs_review", { checkout: co.id });
+      return "checkout_review";
+    }
+
+    let trainerId = "";
+    let userId: string;
+    try {
+      ({ userId } = await provisionUser(admin, co.email, co.name, "trainer", async (uid) => {
+        const { data, error } = await admin.from("trainers").insert({ user_id: uid, name: co.name }).select("id").single();
+        if (error) throw error;
+        trainerId = data.id;
+      }));
+    } catch (e) {
+      // Auth user with that email already exists (different case / no profile).
+      if ((e as { code?: string })?.code === "email_exists") {
+        await release("needs_review");
+        console.warn("checkout_needs_review", { checkout: co.id });
+        return "checkout_review";
+      }
+      throw e;
+    }
+
+    const nowIso = new Date().toISOString();
+    const { data: sub, error: subErr } = await admin.from("trainer_subscriptions").insert({
+      trainer_id: trainerId,
+      payer_user_id: userId,
+      payer_type: "trainer",
+      plan_id: plan.id,
+      starts_at: nowIso,
+      ends_at: nowIso,
+      is_active: false,
+      source: "mp",
+      status: "pending",
+      mp_status: String(pa.status),
+      mp_env: mpEnv(),
+      mp_preapproval_id: preapprovalId,
+      external_reference: CHECKOUT_PREFIX + checkoutId,
+      payer_email: co.email,
+    }).select("*").single();
+    if (subErr || !sub) throw new Error("checkout_sub_insert_failed");
+
+    // The account and plan exist now; a failed email must not undo them (the
+    // admin can resend the invitation from the panel).
+    let sent = false;
+    try {
+      sent = (await issueInvite(admin, userId, co.email, co.name, { kind: "paid_trainer", plan: plan.name })).sent;
+    } catch {
+      console.error("checkout_invite_failed", { checkout: co.id });
+    }
+    await admin.from("mp_checkouts").update({
+      status: "claimed",
+      claimed_user_id: userId,
+      claimed_at: nowIso,
+      invite_sent: sent,
+    }).eq("id", co.id);
+    return sub;
+  } catch (e) {
+    await release("pending");
+    throw e;
+  }
+}
+
+/** Create the hosted-checkout preapproval (Option A). Throws MpError on MP failure. */
+export async function createPreapproval(b: {
+  reason: string;
+  externalReference: string;
+  payerEmail: string;
+  backUrl: string;
+  plan: Row;
+}): Promise<{ preapprovalId: string; initPoint: string | null }> {
+  const prefix = mpEnv() === "test" ? "[TEST] " : "";
+  const created = await mp<Row>("POST", "/preapproval", {
+    reason: `${prefix}${b.reason}`.slice(0, 200),
+    external_reference: b.externalReference,
+    payer_email: b.payerEmail,
+    back_url: b.backUrl,
+    status: "pending",
+    auto_recurring: {
+      frequency: Number(b.plan.frequency ?? 1),
+      frequency_type: String(b.plan.frequency_type ?? "months"),
+      transaction_amount: Number(b.plan.price),
+      currency_id: String(b.plan.currency_id ?? "ARS"),
+    },
+  }, b.externalReference);
+  if (!created.id) throw new HttpError(502, "Respuesta invalida de Mercado Pago");
+  return { preapprovalId: String(created.id), initPoint: safeInitPoint(created.init_point) };
 }

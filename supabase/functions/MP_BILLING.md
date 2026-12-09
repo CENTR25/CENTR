@@ -97,4 +97,5 @@ Nightly pg_cron job `mp-reconcile-nightly` (06:00 UTC) is defined in `add_mp_rec
 - No account exists until MP confirms a payment. `syncPreapproval` sees `checkout:<id>`, requires status authorized + an approved charge, then `claimCheckout` (billing.ts): lock row (pending -> claiming), provision trainer (`_shared/invite.ts`), create the `trainer_subscriptions` row, email the first-login link ("Tu pago del Plan X fue confirmado"), mark `claimed`. From there renewals use the normal subscription sync.
 - Email already belongs to an account -> `mp-checkout` refuses (409); if it appears between pay and claim -> `needs_review` (admin binds manually, never auto-attached by email).
 - `payer_email` must be a Mercado Pago account email (MP rejects others) — the form says so.
+- Go-live gate: while `MP_ENV=test` the function only serves localhost origins (503 `not_live` otherwise) and the landing keeps sending plan buttons to /login (`CHECKOUT_LIVE = false` in web/landing/index.html). At go-live: prod secrets, then flip `CHECKOUT_LIVE` to true.
 - Rate limits: 3/hour per email, 10/hour per IP hash. Unpaid checkouts are cancelled by reconcile after 7 days.

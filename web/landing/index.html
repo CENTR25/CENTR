@@ -660,12 +660,16 @@
     // Checkout: plan -> nombre + email -> Mercado Pago (cuenta se crea al confirmarse el pago)
     (() => {
       const FN = 'https://wtvjpxvcarclkxstmefr.supabase.co/functions/v1/mp-checkout';
+      // Flip to true once Mercado Pago runs on production credentials (go-live).
+      const CHECKOUT_LIVE = false;
+      const enabled = CHECKOUT_LIVE || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
       const dlg = document.getElementById('checkout');
       const form = document.getElementById('checkout-form');
       const err = form.querySelector('.checkout__error');
       const submit = form.querySelector('[type=submit]');
       let planId = null;
       document.querySelectorAll('[data-checkout-plan]').forEach(b => b.addEventListener('click', () => {
+        if (!enabled) { location.assign('/login'); return; }
         planId = b.dataset.checkoutPlan;
         dlg.querySelector('[data-plan-label]').textContent = b.dataset.planName;
         err.hidden = true;

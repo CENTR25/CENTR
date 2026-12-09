@@ -18,6 +18,11 @@ const MAX_PER_IP_HOUR = 10;
 serveJson(async (req) => {
   requireEnv("MP_ACCESS_TOKEN");
   const env = mpEnv();
+  // Until Mercado Pago runs on production credentials, only local dev pages may
+  // start a (sandbox) checkout; the live landing must never show one.
+  if (env === "test" && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(req.headers.get("Origin") ?? "")) {
+    throw new HttpError(503, "not_live");
+  }
   const body = await readJson(req, 2048);
 
   if (!isUuid(body.plan_id)) throw new HttpError(400, "Plan invalido");

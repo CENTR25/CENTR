@@ -85,6 +85,28 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Landing checkouts not yet claimed (lost webhook): re-sync so a paid one
+  // gets its account; abandon unpaid ones after a week.
+  const weekAgo = now.getTime() - 7 * 86_400_000;
+  const { data: checkouts } = await admin.from("mp_checkouts")
+    .select("id, mp_preapproval_id, created_at")
+    .eq("mp_env", env).in("status", ["pending", "claiming"]).not("mp_preapproval_id", "is", null)
+    .order("created_at", { ascending: true }).limit(50);
+  for (const c of checkouts ?? []) {
+    summary.checked++;
+    try {
+      const res = await syncPreapproval(c.mp_preapproval_id);
+      if (res.result === "synced") summary.synced++;
+      else if (Date.parse(c.created_at) < weekAgo && (res.result === "checkout_unpaid" || res.result === "not_found")) {
+        await admin.from("mp_checkouts").update({ status: "cancelled" }).eq("id", c.id).eq("status", "pending");
+        summary.abandoned++;
+      }
+    } catch (e) {
+      summary.errors++;
+      console.error("mp-reconcile: checkout sync failed", e instanceof MpError ? `mp_${e.status}` : "error");
+    }
+  }
+
   // Close rows whose access window ended (cancelled/paused/past_due).
   // bounded: filtered to non-final MP rows, capped by .limit(200)
   const { data: open } = await admin.from("trainer_subscriptions")

@@ -9,7 +9,8 @@ Payer-agnostic: rows carry `payer_user_id` + `payer_type`.
 | `mp-subscribe` | trainer JWT | create a pending preapproval, return `init_point` (Option A binding, isolated in `bindPayerToPlan`) |
 | `mp-webhook` | public (MP) | verify signature, insert-first idempotency, re-fetch from MP, upsert state |
 | `mp-manage` | payer JWT (or admin) | `cancel` / `pause` / `resume` own subscription |
-| `mp-reconcile` | cron secret | re-sync non-final subscriptions, expire lapsed access |
+| `mp-reconcile` | cron secret | re-sync non-final subscriptions, expire lapsed access, claim paid landing checkouts |
+| `mp-checkout` | public (landing) | `{plan_id, email, name}` -> `mp_checkouts` row + pending preapproval (`external_reference = checkout:<id>`) -> `init_point` |
 
 Shared code lives in `_shared/` (`logic.ts` = pure, unit tested; `mp.ts` = MP client; `billing.ts` = sync; `http.ts` = auth/CORS).
 All five functions use `verify_jwt = false` (see each `config.toml`) and authenticate in code (same convention as `admin-auth`).
@@ -90,3 +91,11 @@ Nightly pg_cron job `mp-reconcile-nightly` (06:00 UTC) is defined in `add_mp_rec
 - Retention: `add_mp_webhook_events_retention.sql` schedules pg_cron `mp-webhook-events-retention` daily 07:00 UTC deleting `mp_webhook_events` rows with `received_at` older than 90 days (no secrets; unschedules the same-named job first).
 - Webhook signature requires `data.id` in the query string (it is what the HMAC covers); notifications without it get 401.
 - Needs live verification: `init_point` returned for a standalone pending preapproval, payer_email must be an MP user, real payload shapes for `authorized_payment` / `payment`, test-mode `ts` tolerance for simulated notifications.
+
+## Landing pay-first checkout (`mp-checkout`, 2026-12-09)
+- prgs.app plan buttons -> name + email -> `mp-checkout` -> MP hosted checkout -> back to `https://prgs.app/?pago=ok` (optional `CHECKOUT_BACK_URL`).
+- No account exists until MP confirms a payment. `syncPreapproval` sees `checkout:<id>`, requires status authorized + an approved charge, then `claimCheckout` (billing.ts): lock row (pending -> claiming), provision trainer (`_shared/invite.ts`), create the `trainer_subscriptions` row, email the first-login link ("Tu pago del Plan X fue confirmado"), mark `claimed`. From there renewals use the normal subscription sync.
+- Email already belongs to an account -> `mp-checkout` refuses (409); if it appears between pay and claim -> `needs_review` (admin binds manually, never auto-attached by email).
+- `payer_email` must be a Mercado Pago account email (MP rejects others) — the form says so.
+- Go-live gate: while `MP_ENV=test` the function only serves localhost origins (503 `not_live` otherwise) and the landing keeps sending plan buttons to /login (`CHECKOUT_LIVE = false` in web/landing/index.html). At go-live: prod secrets, then flip `CHECKOUT_LIVE` to true.
+- Rate limits: 3/hour per email, 10/hour per IP hash. Unpaid checkouts are cancelled by reconcile after 7 days.

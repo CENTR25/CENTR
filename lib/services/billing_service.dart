@@ -54,6 +54,7 @@ class BillingService {
         .select()
         .eq('audience', 'trainer')
         .eq('is_active', true)
+        .eq('is_hidden', false)
         .order('price', ascending: true);
     return (res as List)
         .map((e) => BillingPlan.fromMap(Map<String, dynamic>.from(e as Map)))

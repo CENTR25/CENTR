@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_redesign.dart';
@@ -17,6 +18,23 @@ class AdminPlanDetailScreen extends ConsumerWidget {
   const AdminPlanDetailScreen({super.key, required this.plan});
 
   String get _planId => plan['id'] as String;
+
+  /// Landing checkout link for this plan: buyer enters name + email, pays on
+  /// Mercado Pago, and the account is created once the payment is confirmed.
+  String get _paymentLink => Uri.https('prgs.app', '/', {
+        'plan': _planId,
+        'nombre': plan['name'] as String? ?? 'Plan',
+      }).toString();
+
+  void _copyPaymentLink(BuildContext context) {
+    Clipboard.setData(ClipboardData(text: _paymentLink));
+    showRedesignToast(
+      context,
+      title: 'Link copiado',
+      subtitle: 'Compartilo: quien pague recibe su cuenta con este plan.',
+      icon: Icons.link_rounded,
+    );
+  }
 
   void _openEdit(BuildContext context) {
     showModalBottomSheet(
@@ -181,10 +199,22 @@ class AdminPlanDetailScreen extends ConsumerWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (plan['is_hidden'] == true) _chip('Oculto · solo por link'),
                 if (max != null) _chip('Hasta $max alumnos'),
                 for (final f in features) _chip(f),
               ],
             ),
+            if (price > 0) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _copyPaymentLink(context),
+                  icon: const Icon(Icons.link_rounded, size: 18),
+                  label: const Text('Copiar link de pago'),
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             Row(
               children: [

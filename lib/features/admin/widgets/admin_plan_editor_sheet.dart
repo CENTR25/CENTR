@@ -27,6 +27,7 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
   late final TextEditingController _maxCtrl;
   late final TextEditingController _featuresCtrl;
   bool _loading = false;
+  late bool _isHidden;
   int _subscriberCount = 0;
   bool get _hasSubscribers => _subscriberCount > 0;
 
@@ -36,6 +37,7 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
   void initState() {
     super.initState();
     final p = widget.plan;
+    _isHidden = p?['is_hidden'] == true;
     _nameCtrl = TextEditingController(text: p?['name']?.toString() ?? '');
     _priceCtrl = TextEditingController(
       text: p?['price'] != null ? (p!['price'] as num).round().toString() : '',
@@ -221,6 +223,7 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
           durationDays: duration,
           maxStudents: max,
           features: features,
+          isHidden: _isHidden,
         );
       } else {
         final created = await admin.createSubscriptionPlan(
@@ -229,6 +232,7 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
           durationDays: duration,
           maxStudents: max,
           features: features,
+          isHidden: _isHidden,
         );
         planId = created['id'] as String;
       }
@@ -351,6 +355,39 @@ class _AdminPlanEditorSheetState extends ConsumerState<AdminPlanEditorSheet> {
                 controller: _featuresCtrl,
                 hint: 'Características (coma: Soporte, Analytics)',
                 icon: Icons.checklist_rounded,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Oculto (solo por link)',
+                          style: RedesignType.bodySm.copyWith(
+                            color: RedesignColors.primario50,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'No aparece en la app; solo se compra con su link de pago.',
+                          style: RedesignType.label.copyWith(
+                            color: RedesignColors.primario300,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: _isHidden,
+                    onChanged: (v) => setState(() => _isHidden = v),
+                    activeTrackColor: RedesignColors.actionPrimary,
+                    activeThumbColor: Colors.white,
+                    inactiveThumbColor: RedesignColors.primario400,
+                    inactiveTrackColor: RedesignColors.primario600,
+                  ),
+                ],
               ),
               const SizedBox(height: 20),
               SizedBox(

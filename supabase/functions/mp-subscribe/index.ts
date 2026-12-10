@@ -73,7 +73,7 @@ serveJson(async (req) => {
   if (!trainer) throw new HttpError(403, "Entrenador no encontrado");
 
   const { data: plan } = await admin.from("subscription_plans").select("*").eq("id", body.plan_id).maybeSingle();
-  if (!plan || plan.audience !== "trainer" || !plan.is_active || (plan.mp_env != null && plan.mp_env !== env)) {
+  if (!plan || plan.audience !== "trainer" || !plan.is_active || plan.is_hidden || (plan.mp_env != null && plan.mp_env !== env)) {
     throw new HttpError(404, "Plan no disponible");
   }
   if (plan.price_is_placeholder || !(Number(plan.price) > 0)) throw new HttpError(409, "Plan no disponible");

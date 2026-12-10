@@ -103,6 +103,7 @@ class _PlanCard extends StatelessWidget {
     final max = plan['max_students'] as int?;
     final features = adminFeatureLabels(plan['features']);
     final subtitle = [
+      if (plan['is_hidden'] == true) 'Oculto (solo por link)',
       if (max != null) 'Hasta $max alumnos',
       if (features.isNotEmpty) features.join(', '),
     ].join(' - ');

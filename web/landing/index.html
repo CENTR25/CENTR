@@ -661,7 +661,7 @@
     (() => {
       const FN = 'https://wtvjpxvcarclkxstmefr.supabase.co/functions/v1/mp-checkout';
       // Flip to true once Mercado Pago runs on production credentials (go-live).
-      const CHECKOUT_LIVE = false;
+      const CHECKOUT_LIVE = true;
       const enabled = CHECKOUT_LIVE || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
       const dlg = document.getElementById('checkout');
       const form = document.getElementById('checkout-form');

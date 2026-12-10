@@ -8,6 +8,7 @@ import {
   computeSubscriptionState,
   type ExistingSub,
   authorizedPaymentToRecord,
+  isEmail,
   isMpId,
   isUuid,
   mapAuthorizedPayment,
@@ -26,6 +27,7 @@ export type SyncResult =
   | { result: "skipped_manual" }
   | { result: "checkout_unpaid" } // landing checkout, no MP-confirmed payment yet
   | { result: "checkout_review" } // landing checkout email already has an account
+  | { result: "checkout_needs_email" } // paid via plan link, MP gave no payer email
   | { result: "env_mismatch" }
   | { result: "unknown_status" };
 
@@ -96,6 +98,10 @@ export async function syncPreapproval(
   let row = await findRow(preapprovalId, ref);
   if (!row && ref && ref.startsWith(CHECKOUT_PREFIX)) {
     const claimed = await claimCheckout(preapprovalId, ref.slice(CHECKOUT_PREFIX.length), pa, opts.approvedPaymentAt ?? null);
+    if (typeof claimed === "string") return { result: claimed };
+    row = claimed;
+  } else if (!row && isMpId(pa.preapproval_plan_id)) {
+    const claimed = await claimPlanLink(preapprovalId, pa, opts.approvedPaymentAt ?? null);
     if (typeof claimed === "string") return { result: claimed };
     row = claimed;
   } else if (!row && ref) row = await adoptRow(preapprovalId, ref);
@@ -430,16 +436,84 @@ async function hasApprovedCharge(preapprovalId: string, pa: Row, approvedPayment
   );
 }
 
+type ClaimOutcome = Row | null | "checkout_unpaid" | "checkout_review" | "checkout_needs_email";
+
+/**
+ * Subscription started from the landing plan link (MP preapproval_plan): no
+ * form, so we only know the plan. One mp_checkouts row per preapproval holds
+ * the email (from the MP payment, or typed on the return page) until claimed.
+ */
+async function claimPlanLink(preapprovalId: string, pa: Row, approvedPaymentAt: string | null): Promise<ClaimOutcome> {
+  const admin = getAdmin();
+  const { data: plan, error } = await admin.from("subscription_plans").select("id, audience")
+    .eq("mp_plan_id", String(pa.preapproval_plan_id)).eq("mp_env", mpEnv()).maybeSingle();
+  if (error) throw new Error("db_select_failed");
+  if (!plan || plan.audience !== "trainer") return null;
+  const co = await ensurePlanLinkCheckout(preapprovalId, plan.id);
+  if (!co) return null;
+  return await claimCheckout(preapprovalId, co.id, pa, approvedPaymentAt, true);
+}
+
+/** Get-or-create the mp_checkouts row of a plan-link preapproval (race-safe on the unique id). */
+export async function ensurePlanLinkCheckout(preapprovalId: string, planId: string): Promise<Row | null> {
+  const admin = getAdmin();
+  const { error } = await admin.from("mp_checkouts").upsert(
+    { plan_id: planId, mp_env: mpEnv(), mp_preapproval_id: preapprovalId },
+    { onConflict: "mp_preapproval_id", ignoreDuplicates: true },
+  );
+  if (error) throw new Error("db_upsert_failed");
+  const { data, error: selErr } = await admin.from("mp_checkouts").select("*")
+    .eq("mp_preapproval_id", preapprovalId).maybeSingle();
+  if (selErr) throw new Error("db_select_failed");
+  return data;
+}
+
+const fullName = (first: unknown, last: unknown) =>
+  [first, last].filter((v) => typeof v === "string" && v.trim()).map((v) => (v as string).trim()).join(" ")
+    .replace(/\s+/g, " ").slice(0, 120);
+
+/**
+ * Payer email + name as MP reports them: the preapproval first (often ""), then
+ * the payer of an approved charge (GET /v1/payments with our token).
+ */
+async function payerFromMp(preapprovalId: string, pa: Row): Promise<{ email: string | null; name: string }> {
+  let name = fullName(pa.payer_first_name, pa.payer_last_name);
+  const direct = typeof pa.payer_email === "string" ? pa.payer_email.trim().toLowerCase() : "";
+  if (isEmail(direct)) return { email: direct, name };
+  const res = await mp<Row>("GET", `/authorized_payments/search?preapproval_id=${mpId(preapprovalId)}`);
+  const results = Array.isArray(res?.results) ? (res.results as Row[]).slice(0, 5) : [];
+  for (const ap of results) {
+    if (ap.preapproval_id != null && String(ap.preapproval_id) !== preapprovalId) continue;
+    const payId = ap.payment?.id != null ? String(ap.payment.id) : "";
+    if (!isMpId(payId)) continue;
+    let pay: Row;
+    try {
+      pay = await mp<Row>("GET", `/v1/payments/${mpId(payId)}`);
+    } catch (e) {
+      if (e instanceof MpError && (e.status === 404 || e.status === 400)) continue;
+      throw e;
+    }
+    const payer = (pay.payer ?? {}) as Row;
+    name ||= fullName(payer.first_name, payer.last_name);
+    const email = typeof payer.email === "string" ? payer.email.trim().toLowerCase() : "";
+    if (isEmail(email)) return { email, name };
+  }
+  console.warn("checkout_payer_email_missing", { preapproval: preapprovalId });
+  return { email: null, name };
+}
+
 async function claimCheckout(
   preapprovalId: string,
   checkoutId: string,
   pa: Row,
   approvedPaymentAt: string | null,
-): Promise<Row | null | "checkout_unpaid" | "checkout_review"> {
+  planLink = false,
+): Promise<ClaimOutcome> {
   if (!isUuid(checkoutId)) return null;
   const admin = getAdmin();
-  const { data: co, error } = await admin.from("mp_checkouts").select("*").eq("id", checkoutId).maybeSingle();
+  const { data: found, error } = await admin.from("mp_checkouts").select("*").eq("id", checkoutId).maybeSingle();
   if (error) throw new Error("db_select_failed");
+  let co = found;
   if (!co || co.mp_env !== mpEnv()) return null;
   if (co.mp_preapproval_id && co.mp_preapproval_id !== preapprovalId) return null;
   if (co.status === "claimed") return await findRow(preapprovalId, CHECKOUT_PREFIX + checkoutId);
@@ -448,6 +522,23 @@ async function claimCheckout(
   if (String(pa.status) !== "authorized" || !(await hasApprovedCharge(preapprovalId, pa, approvedPaymentAt))) {
     return "checkout_unpaid";
   }
+
+  // Plan-link checkout (no form): the payer's MP email is authoritative. An
+  // email typed on the return page is only the fallback when MP gives none, so
+  // a leaked preapproval id can never redirect the account of a payer MP knows.
+  if (planLink) {
+    const payer = await payerFromMp(preapprovalId, pa);
+    if (!payer.email && !co.email) return "checkout_needs_email";
+    if (payer.email && payer.email !== co.email) {
+      const { data: filled, error: fillErr } = await admin.from("mp_checkouts")
+        .update({ email: payer.email, name: co.name || payer.name || null })
+        .eq("id", co.id).in("status", ["pending", "claiming"]).select("*");
+      if (fillErr) throw new Error("db_update_failed");
+      if (!filled?.length) throw new Error("checkout_busy"); // transient: retried
+      co = filled[0];
+    } else if (!co.name && payer.name) co = { ...co, name: payer.name };
+  }
+  const coName: string = (co.name && String(co.name).trim()) || String(co.email).split("@")[0].slice(0, 120);
 
   // Lock (pending -> claiming). A stale lock from a crashed attempt may be taken over.
   const staleIso = new Date(Date.now() - CLAIM_LOCK_MS).toISOString();
@@ -476,8 +567,8 @@ async function claimCheckout(
     let trainerId = "";
     let userId: string;
     try {
-      ({ userId } = await provisionUser(admin, co.email, co.name, "trainer", async (uid) => {
-        const { data, error } = await admin.from("trainers").insert({ user_id: uid, name: co.name }).select("id").single();
+      ({ userId } = await provisionUser(admin, co.email, coName, "trainer", async (uid) => {
+        const { data, error } = await admin.from("trainers").insert({ user_id: uid, name: coName }).select("id").single();
         if (error) throw error;
         trainerId = data.id;
       }));
@@ -514,7 +605,7 @@ async function claimCheckout(
     // admin can resend the invitation from the panel).
     let sent = false;
     try {
-      sent = (await issueInvite(admin, userId, co.email, co.name, { kind: "paid_trainer", plan: plan.name })).sent;
+      sent = (await issueInvite(admin, userId, co.email, coName, { kind: "paid_trainer", plan: plan.name })).sent;
     } catch {
       console.error("checkout_invite_failed", { checkout: co.id });
     }

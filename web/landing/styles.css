@@ -896,8 +896,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   font-weight: 400;
 }
 .checkout__field input:focus { outline: 2px solid var(--c-accent); outline-offset: 1px; }
-.checkout__field small { color: var(--c-text-3); font-size: 12px; font-weight: 400; }
 .checkout__error { color: var(--c-warning); font-size: 14px; }
+.checkout [hidden] { display: none; }
 .checkout__close {
   position: absolute; top: 12px; right: 12px;
   width: 36px; height: 36px;
@@ -906,18 +906,3 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   font-size: 24px; line-height: 1; cursor: pointer;
 }
 .checkout__close:hover { background: var(--c-surface-2); }
-.checkout-ok {
-  position: fixed; left: 50%; bottom: 24px; z-index: 100;
-  transform: translateX(-50%);
-  width: min(520px, calc(100vw - 32px));
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 16px 52px 16px 20px;
-  border: 1px solid var(--c-accent);
-  border-radius: var(--r-md);
-  background: var(--c-accent-bg);
-  color: var(--c-text);
-  font-size: 14px; line-height: 1.45;
-}
-.checkout-ok[hidden] { display: none; }
-.checkout-ok span { color: var(--c-text-2); }
-.checkout-ok .checkout__close { top: 8px; right: 8px; }

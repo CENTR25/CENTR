@@ -668,13 +668,23 @@
       const err = form.querySelector('.checkout__error');
       const submit = form.querySelector('[type=submit]');
       let planId = null;
-      document.querySelectorAll('[data-checkout-plan]').forEach(b => b.addEventListener('click', () => {
-        if (!enabled) { location.assign('/login'); return; }
-        planId = b.dataset.checkoutPlan;
-        dlg.querySelector('[data-plan-label]').textContent = b.dataset.planName;
+      const open = (id, label) => {
+        planId = id;
+        dlg.querySelector('[data-plan-label]').textContent = label;
         err.hidden = true;
         dlg.showModal();
+      };
+      document.querySelectorAll('[data-checkout-plan]').forEach(b => b.addEventListener('click', () => {
+        if (!enabled) { location.assign('/login'); return; }
+        open(b.dataset.checkoutPlan, b.dataset.planName);
       }));
+      // Payment link from admin (https://prgs.app/?plan=<id>&nombre=<name>).
+      // The name is display-only; mp-checkout validates the plan server-side.
+      const linkParams = new URLSearchParams(location.search);
+      const linkPlan = linkParams.get('plan');
+      if (enabled && linkPlan && /^[0-9a-f-]{36}$/i.test(linkPlan)) {
+        open(linkPlan, (linkParams.get('nombre') || '').replace(/^plan\s+/i, '').slice(0, 60));
+      }
       dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
       dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
       form.addEventListener('submit', async e => {

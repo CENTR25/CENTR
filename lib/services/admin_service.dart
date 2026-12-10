@@ -396,6 +396,7 @@ class AdminService {
     required int durationDays,
     int? maxStudents,
     List<String>? features,
+    bool isHidden = false,
   }) async {
     final response = await _client.from('subscription_plans').insert({
       'name': name,
@@ -404,6 +405,7 @@ class AdminService {
       'max_students': maxStudents,
       'features': features,
       'is_active': true,
+      'is_hidden': isHidden,
     }).select().single();
 
     return response;
@@ -441,6 +443,7 @@ class AdminService {
     int? durationDays,
     int? maxStudents,
     List<String>? features,
+    bool? isHidden,
   }) async {
     final updates = <String, dynamic>{};
     if (name != null) updates['name'] = name;
@@ -448,6 +451,7 @@ class AdminService {
     if (durationDays != null) updates['duration_days'] = durationDays;
     if (maxStudents != null) updates['max_students'] = maxStudents;
     if (features != null) updates['features'] = features;
+    if (isHidden != null) updates['is_hidden'] = isHidden;
     if (updates.isEmpty) return;
     await _client.from('subscription_plans').update(updates).eq('id', planId);
   }

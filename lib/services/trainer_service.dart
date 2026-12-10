@@ -1609,12 +1609,14 @@ class TrainerService {
 
   // ==================== SUBSCRIPTION ====================
 
-  /// All active subscription tiers (Básico / Profesional / Empresarial).
+  /// All active, listed subscription tiers (Básico / Profesional / Empresarial).
+  /// Hidden plans are link-only (landing checkout) and never offered here.
   Future<List<Map<String, dynamic>>> getSubscriptionPlans() async {
     final res = await _client
         .from('subscription_plans')
         .select()
         .eq('is_active', true)
+        .eq('is_hidden', false)
         .order('price', ascending: true);
     return List<Map<String, dynamic>>.from(res);
   }

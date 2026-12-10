@@ -570,25 +570,15 @@
   <dialog class="checkout" id="checkout" aria-labelledby="checkout-title">
     <form class="checkout__form" id="checkout-form" novalidate>
       <button type="button" class="checkout__close" data-close aria-label="Cerrar">&times;</button>
-      <h3 class="checkout__title" id="checkout-title">Plan <span data-plan-label></span></h3>
-      <p class="checkout__lead">Pagás con Mercado Pago y te enviamos a tu mail el link para crear tu cuenta con el plan ya activo. Se renueva cada mes; podés cancelar cuando quieras.</p>
-      <label class="checkout__field">Nombre y apellido
-        <input name="name" type="text" autocomplete="name" required minlength="2" maxlength="120">
-      </label>
-      <label class="checkout__field">Email
+      <h3 class="checkout__title" id="checkout-title">¡Gracias por tu pago!</h3>
+      <p class="checkout__lead" data-msg role="status">Estamos confirmando tu pago con Mercado Pago…</p>
+      <label class="checkout__field" data-email hidden>Email
         <input name="email" type="email" autocomplete="email" required maxlength="254">
-        <small>Usá el mismo email de tu cuenta de Mercado Pago.</small>
       </label>
       <p class="checkout__error" role="alert" hidden></p>
-      <button type="submit" class="btn btn--primary btn--block">Ir a pagar</button>
+      <button type="submit" class="btn btn--primary btn--block" hidden>Enviarme el link</button>
     </form>
   </dialog>
-
-  <div class="checkout-ok" id="checkout-ok" role="status" hidden>
-    <strong>¡Gracias! Estamos confirmando tu pago.</strong>
-    <span>En unos minutos te llega un mail con el link para crear tu cuenta. Revisá también la carpeta de spam.</span>
-    <button type="button" class="checkout__close" aria-label="Cerrar">&times;</button>
-  </div>
 
   <script>
     // Menú mobile
@@ -657,66 +647,110 @@
       });
     })();
 
-    // Checkout: plan -> nombre + email -> Mercado Pago (cuenta se crea al confirmarse el pago)
+    // Checkout: plan button -> Mercado Pago plan link (no form). The account is
+    // created when MP confirms the payment, with the payer's MP email; the
+    // return dialog only asks for an email if MP did not give us one.
     (() => {
       const FN = 'https://wtvjpxvcarclkxstmefr.supabase.co/functions/v1/mp-checkout';
       // Flip to true once Mercado Pago runs on production credentials (go-live).
       const CHECKOUT_LIVE = true;
       const enabled = CHECKOUT_LIVE || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+      const call = async body => {
+        const res = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Algo salió mal. Probá de nuevo.');
+        return data;
+      };
+
       const dlg = document.getElementById('checkout');
       const form = document.getElementById('checkout-form');
+      const title = dlg.querySelector('.checkout__title');
+      const msgEl = dlg.querySelector('[data-msg]');
+      const emailField = dlg.querySelector('[data-email]');
       const err = form.querySelector('.checkout__error');
       const submit = form.querySelector('[type=submit]');
-      let planId = null;
-      const open = (id, label) => {
-        planId = id;
-        dlg.querySelector('[data-plan-label]').textContent = label;
+      const say = (text, askEmail = false) => {
+        msgEl.textContent = text;
+        emailField.hidden = submit.hidden = !askEmail;
         err.hidden = true;
-        dlg.showModal();
+        if (!dlg.open) dlg.showModal();
+        if (askEmail) emailField.querySelector('input').focus();
       };
-      document.querySelectorAll('[data-checkout-plan]').forEach(b => b.addEventListener('click', () => {
-        if (!enabled) { location.assign('/login'); return; }
-        open(b.dataset.checkoutPlan, b.dataset.planName);
-      }));
-      // Payment link from admin (https://prgs.app/?plan=<id>&nombre=<name>).
-      // The name is display-only; mp-checkout validates the plan server-side.
-      const linkParams = new URLSearchParams(location.search);
-      const linkPlan = linkParams.get('plan');
-      if (enabled && linkPlan && /^[0-9a-f-]{36}$/i.test(linkPlan)) {
-        open(linkPlan, (linkParams.get('nombre') || '').replace(/^plan\s+/i, '').slice(0, 60));
-      }
       dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
       dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+
+      const buttons = document.querySelectorAll('[data-checkout-plan]');
+      const reset = () => buttons.forEach(b => { b.disabled = false; if (b.dataset.label) b.textContent = b.dataset.label; });
+      window.addEventListener('pageshow', e => { if (e.persisted) reset(); }); // back from MP
+      const goToMp = async (planId, planName, btn) => {
+        if (btn) { btn.dataset.label = btn.dataset.label || btn.textContent; btn.disabled = true; btn.textContent = 'Abriendo Mercado Pago…'; }
+        try {
+          const { init_point } = await call({ action: 'link', plan_id: planId });
+          if (!init_point) throw new Error('No pudimos abrir Mercado Pago. Probá de nuevo.');
+          window.dataLayer && window.dataLayer.push({ event: 'begin_checkout', plan: planName });
+          location.assign(init_point);
+        } catch (x) {
+          reset();
+          title.textContent = 'No pudimos abrir Mercado Pago';
+          say(x.message);
+        }
+      };
+      buttons.forEach(b => b.addEventListener('click', () => {
+        if (!enabled) { location.assign('/login'); return; }
+        goToMp(b.dataset.checkoutPlan, b.dataset.planName, b);
+      }));
+
+      const q = new URLSearchParams(location.search);
+      // Payment link from admin (https://prgs.app/?plan=<id>&nombre=<name>): straight to MP.
+      const linkPlan = q.get('plan');
+      if (enabled && linkPlan && /^[0-9a-f-]{36}$/i.test(linkPlan)) {
+        history.replaceState(null, '', location.pathname + location.hash); // no redirect loop on Back
+        goToMp(linkPlan, (q.get('nombre') || '').replace(/^plan\s+/i, '').slice(0, 60), null);
+      }
+
+      // Back from Mercado Pago (MP appends preapproval_id to our back_url).
+      const pid = q.get('preapproval_id');
+      const validPid = !!pid && /^[A-Za-z0-9_-]{1,64}$/.test(pid);
+      const generic = 'En unos minutos te llega un mail con el link para crear tu cuenta. Revisá también la carpeta de spam.';
+      const show = s => {
+        if (s.state === 'claimed') return say(`¡Listo! Te enviamos el link para crear tu cuenta a ${s.email}. Revisá también la carpeta de spam.`), true;
+        if (s.state === 'review') return say('Ese email ya tiene una cuenta en PRGS. Ingresá con tu cuenta y te escribimos para vincular el pago.'), true;
+        if (s.state === 'needs_email') return say('Tu pago fue confirmado. ¿A qué email te mandamos el link para crear tu cuenta?', true), true;
+        if (s.state === 'pending' && s.email) return say('Estamos confirmando tu pago. Cuando se acredite te llega un mail con el link para crear tu cuenta.'), true;
+        return false;
+      };
+      if (q.get('pago') === 'ok' || validPid) {
+        history.replaceState(null, '', location.pathname + location.hash);
+        if (!validPid) say(generic);
+        else {
+          say('Estamos confirmando tu pago con Mercado Pago…');
+          (async () => {
+            let last = { state: 'unknown' };
+            for (let i = 0; i < 10; i++) {
+              try { last = await call({ action: 'status', preapproval_id: pid }); } catch { /* keep polling */ }
+              if (show(last) || !dlg.open) return;
+              await new Promise(r => setTimeout(r, 3000));
+            }
+            if (last.state === 'pending') say('Tu pago se está procesando. Dejanos tu email y te mandamos el link para crear tu cuenta apenas se acredite.', true);
+            else say(generic);
+          })();
+        }
+      }
       form.addEventListener('submit', async e => {
         e.preventDefault();
         if (!form.reportValidity()) return;
         err.hidden = true;
         submit.disabled = true;
-        submit.textContent = 'Conectando con Mercado Pago…';
         try {
-          const res = await fetch(FN, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ plan_id: planId, name: form.elements.namedItem('name').value, email: form.elements.namedItem('email').value }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.init_point) throw new Error(data.error || 'No pudimos iniciar el pago. Probá de nuevo.');
-          window.dataLayer && window.dataLayer.push({ event: 'begin_checkout', plan: dlg.querySelector('[data-plan-label]').textContent });
-          window.location.assign(data.init_point);
+          const s = await call({ action: 'claim', preapproval_id: pid, email: form.elements.namedItem('email').value });
+          if (!show(s)) say(generic);
         } catch (x) {
           err.textContent = x.message;
           err.hidden = false;
+        } finally {
           submit.disabled = false;
-          submit.textContent = 'Ir a pagar';
         }
       });
-      // Vuelta desde Mercado Pago
-      const ok = document.getElementById('checkout-ok');
-      if (new URLSearchParams(location.search).get('pago') === 'ok') {
-        ok.hidden = false;
-        history.replaceState(null, '', location.pathname + location.hash);
-      }
-      ok.querySelector('button').addEventListener('click', () => { ok.hidden = true; });
     })();
   </script>
   <script src="/landing/animations.js" defer></script>

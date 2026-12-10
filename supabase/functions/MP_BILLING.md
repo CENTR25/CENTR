@@ -75,7 +75,7 @@ Nightly pg_cron job `mp-reconcile-nightly` (06:00 UTC) is defined in `add_mp_rec
 ## Behaviour notes
 - Test buyers: the MP test buyer's email follows `test_user_<digits of its nickname>@testuser.com` (e.g. nickname `TESTUSER123456` -> `test_user_123456@testuser.com`). Use that as `payer_email` in `mp-subscribe`, never the seller's.
 - Price changes need a NEW plan (new `subscription_plans` row), not an edit: existing MP subscribers keep the price they subscribed at (per MP docs). Deactivate the old plan (`is_active=false`) so it is no longer offered.
-- Option A (current) never uses `mp_plan_id` or `sync_plans`; `mp-subscribe` only needs an active trainer plan with a valid price. Those only matter if switching to Option B.
+- In-app `mp-subscribe` (Option A) never uses `mp_plan_id`; the landing plan links DO (see below), so `subscription_plans.mp_plan_id/mp_env` are live data now.
 - `payer_email` is write-once: MP returns `""` on preapproval fetch, so sync only backfills it when the column is empty and MP gives a valid email (`payerEmailToBackfill`); it is never blanked or overwritten.
 - Access is only ever granted by the webhook/reconcile after re-fetching from MP; `mp-subscribe` inserts `pending`/`is_active=false`.
 - `external_reference = "<payer_user_id>:<plan_id>:<nonce8>"` (nonce lets a payer re-subscribe after cancelling; cancelled preapprovals cannot be reactivated and the column is unique).
@@ -92,10 +92,12 @@ Nightly pg_cron job `mp-reconcile-nightly` (06:00 UTC) is defined in `add_mp_rec
 - Webhook signature requires `data.id` in the query string (it is what the HMAC covers); notifications without it get 401.
 - Needs live verification: `init_point` returned for a standalone pending preapproval, payer_email must be an MP user, real payload shapes for `authorized_payment` / `payment`, test-mode `ts` tolerance for simulated notifications.
 
-## Landing pay-first checkout (`mp-checkout`, 2026-12-09)
-- prgs.app plan buttons -> name + email -> `mp-checkout` -> MP hosted checkout -> back to `https://prgs.app/?pago=ok` (optional `CHECKOUT_BACK_URL`).
-- No account exists until MP confirms a payment. `syncPreapproval` sees `checkout:<id>`, requires status authorized + an approved charge, then `claimCheckout` (billing.ts): lock row (pending -> claiming), provision trainer (`_shared/invite.ts`), create the `trainer_subscriptions` row, email the first-login link ("Tu pago del Plan X fue confirmado"), mark `claimed`. From there renewals use the normal subscription sync.
-- Email already belongs to an account -> `mp-checkout` refuses (409); if it appears between pay and claim -> `needs_review` (admin binds manually, never auto-attached by email).
-- `payer_email` must be a Mercado Pago account email (MP rejects others) — the form says so.
-- Go-live gate: while `MP_ENV=test` the function only serves localhost origins (503 `not_live` otherwise) and the landing keeps sending plan buttons to /login (`CHECKOUT_LIVE = false` in web/landing/index.html). At go-live: prod secrets, then flip `CHECKOUT_LIVE` to true.
-- Rate limits: 3/hour per email, 10/hour per IP hash. Unpaid checkouts are cancelled by reconcile after 7 days.
+## Landing pay-first checkout (`mp-checkout`, 2026-12-09; plan links since the same day)
+- prgs.app plan buttons (and admin `?plan=<id>` links) call `mp-checkout {action:"link", plan_id}` and go STRAIGHT to the plan's MP `preapproval_plan` checkout (no form). The plan link is created/synced on demand by `_shared/plan_link.ts` (`syncPlanLink`, also used by `mp-admin sync_plans`); `back_url` = `https://prgs.app/?pago=ok` (`CHECKOUT_BACK_URL`), MP appends `preapproval_id`.
+- Webhook/reconcile: a preapproval with no local row but a `preapproval_plan_id` matching `subscription_plans.mp_plan_id` (same env) gets one `mp_checkouts` row per preapproval (`ensurePlanLinkCheckout`; email/name nullable). Once MP confirms a payment, `claimCheckout` takes the payer email from MP (preapproval `payer_email`, else `GET /v1/payments/<id>` of an approved charge -> `payer.email`, names from `payer_first_name/last_name`). The MP email ALWAYS wins; an email typed on the return page is only the fallback when MP gives none (so a leaked preapproval id cannot redirect a payer MP knows). No email anywhere -> result `checkout_needs_email`, row stays `pending` (reconcile keeps retrying; admin can fill `mp_checkouts.email` by hand).
+- Return page: `?pago=ok&preapproval_id=` -> polls `{action:"status"}` (pull-syncs the preapproval) for ~30 s; states `claimed` (masked email) / `review` / `needs_email` / `pending` / `unknown`. `needs_email` (or still pending after polling) shows one email field -> `{action:"claim", preapproval_id, email}` (write-once on a pending row with no email).
+- Unverified until the first real payment: that `/v1/payments` returns `payer.email` for subscription charges, and that MP appends `preapproval_id` to the back_url. Both have fallbacks (email field; generic "te llega un mail").
+- Then, as before: lock row (pending -> claiming), provision trainer (`_shared/invite.ts`), create the `trainer_subscriptions` row (`external_reference = checkout:<id>`), email the first-login link, mark `claimed`. Renewals use the normal subscription sync.
+- Email already belongs to an account -> `needs_review` (admin binds manually, never auto-attached by email).
+- Go-live gate: while `MP_ENV=test` the function only serves localhost origins (503 `not_live` otherwise); `CHECKOUT_LIVE` in web/landing/index.html.
+- Legacy form checkouts (`checkout:<id>` external_reference, email typed up front) still sync; reconcile cancels unpaid ones after 7 days.

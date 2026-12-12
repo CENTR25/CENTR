@@ -1661,7 +1661,7 @@ class _ProgresoTab extends StatelessWidget {
 
 // ---------------------------------------------------------------------------
 // Recap banner (Progreso tab, Figma 1772:5780): opens the monthly recap of the
-// latest check-in. Hidden until the student has submitted one.
+// latest check-in, or of the last 30 days of activity when there is none yet.
 // ---------------------------------------------------------------------------
 
 class _RecapBanner extends StatelessWidget {
@@ -1671,12 +1671,12 @@ class _RecapBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final checkIns = (student['check_ins'] as List?) ?? const [];
-    if (checkIns.isEmpty) return const SizedBox.shrink();
     // check_ins arrive newest first; the latest decides the label.
-    final latest = checkIns.first as Map;
-    final created = asDate(latest['created_at']);
+    final latest = checkIns.isEmpty ? null : checkIns.first as Map;
+    final created =
+        latest == null ? DateTime.now() : asDate(latest['created_at']);
     if (created == null) return const SizedBox.shrink();
-    final pending = latest['reviewed_at'] == null;
+    final pending = latest != null && latest['reviewed_at'] == null;
     final month = monthNameEs(created.month);
     final studentId = student['id'] as String;
 

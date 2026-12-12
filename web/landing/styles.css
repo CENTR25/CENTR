@@ -906,3 +906,15 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   font-size: 24px; line-height: 1; cursor: pointer;
 }
 .checkout__close:hover { background: var(--c-surface-2); }
+
+/* Email notice under the plan buttons (checkout goes straight to Mercado Pago) */
+.checkout-note {
+  display: flex; align-items: flex-start; gap: 12px;
+  max-width: 720px; margin: 0 auto; padding: 14px 20px;
+  background: var(--c-accent-bg);
+  border: 1px solid rgba(79, 216, 188, .45);
+  border-radius: var(--r-md);
+  color: var(--c-text-2); font-size: 14px; line-height: 1.5;
+}
+.checkout-note strong { color: var(--c-text); font-weight: 600; }
+.checkout-note__icon { flex: none; margin-top: 1px; }

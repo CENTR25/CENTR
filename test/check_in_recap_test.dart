@@ -48,12 +48,17 @@ void main() {
             ],
       };
 
-  test('null without check-ins', () {
-    expect(computeCheckInRecap(student(checkIns: const []), now: now), isNull);
+  test('without check-ins: activity-only recap ending today', () {
+    final r = computeCheckInRecap(student(checkIns: const []), now: now);
+    expect(r.hasCheckIn, isFalse);
+    expect(r.periodEnd, now);
+    expect(r.afterPhotoUrl, isNull);
+    expect(r.isReviewed, isFalse);
+    expect(now.difference(r.periodStart).inDays, lessThanOrEqualTo(30));
   });
 
   test('period is previous..latest check-in; month/photos/review flag', () {
-    final r = computeCheckInRecap(student(), now: now)!;
+    final r = computeCheckInRecap(student(), now: now);
     expect(r.checkInId, 'ci-2');
     expect(r.monthName, 'septiembre');
     expect(r.isReviewed, isFalse);
@@ -71,14 +76,14 @@ void main() {
       _session('2026-08-10T10:00:00Z', {}),
       _session('2026-09-25T10:00:00Z', {}),
     ];
-    final r = computeCheckInRecap(student(sessions: sessions), now: now)!;
+    final r = computeCheckInRecap(student(sessions: sessions), now: now);
     expect(r.sessionsDone, 12);
     expect(r.sessionsPlanned, 16);
     expect(r.adherencePct, 75);
   });
 
   test('adherence unknown without days_per_week', () {
-    final r = computeCheckInRecap(student(daysPerWeek: 0), now: now)!;
+    final r = computeCheckInRecap(student(daysPerWeek: 0), now: now);
     expect(r.adherencePct, isNull);
   });
 
@@ -90,7 +95,7 @@ void main() {
         {'date': '2026-09-30', 'body_weight': 79.0}, // after the check-in
       ]),
       now: now,
-    )!;
+    );
     expect(r.weightDelta, closeTo(-1.2, 1e-9));
     expect(r.weightNow, 79.0);
   });
@@ -101,7 +106,7 @@ void main() {
         {'date': '2026-09-20', 'body_weight': 80.1},
       ]),
       now: now,
-    )!;
+    );
     expect(r.weightDelta, isNull);
   });
 
@@ -124,7 +129,7 @@ void main() {
         _squat: {'1': 92.5},
       }),
     ];
-    final r = computeCheckInRecap(student(sessions: sessions), now: now)!;
+    final r = computeCheckInRecap(student(sessions: sessions), now: now);
     expect(r.loadRecords, 3);
     expect(r.topGains.map((g) => g.exerciseId), [_squat, _bench, _row]);
     expect(r.topGains.first.from, 85);
@@ -138,7 +143,7 @@ void main() {
       _session('2026-08-20T10:00:00Z', {_squat: {'1': 60}}),
       _session('2026-09-10T10:00:00Z', {_squat: {'1': 70}}),
     ];
-    final r = computeCheckInRecap(student(sessions: sessions), now: now)!;
+    final r = computeCheckInRecap(student(sessions: sessions), now: now);
     expect(r.loadRecords, 0); // nothing before the period to beat
     expect(r.topGains.single.from, 60);
     expect(r.topGains.single.to, 70);

@@ -120,7 +120,7 @@ class _CheckInRecapScreenState extends ConsumerState<CheckInRecapScreen> {
             if (recap == null) {
               return const Center(
                 child: Text(
-                  'Este alumno aún no tiene check-ins',
+                  'No encontramos al alumno',
                   style: TextStyle(color: RedesignColors.primario300, fontFamily: 'Metropolis'),
                 ),
               );
@@ -235,6 +235,11 @@ class _RecapBody extends ConsumerWidget {
           else
             for (final g in recap.topGains)
               _GainRow(name: names[g.exerciseId] ?? 'Ejercicio', gain: g),
+          if (!recap.hasCheckIn) ...[
+            const SizedBox(height: 24),
+            const _EmptyNote(
+                'Todavía no envió un check-in: este recap muestra su actividad de los últimos 30 días.'),
+          ] else ...[
           const SizedBox(height: 24),
           const _SectionTitle('Antes y ahora'),
           const SizedBox(height: 12),
@@ -331,6 +336,7 @@ class _RecapBody extends ConsumerWidget {
               ),
             ),
           ),
+          ],
         ],
       ),
     );

@@ -496,6 +496,9 @@ class _MpConnectionRowState extends ConsumerState<_MpConnectionRow> {
                 ),
               ),
               OutlinedButton(
+                // RedesignTheme gives buttons an infinite min width; inside a
+                // Row that squeezes the label above to zero width.
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                 onPressed:
                     _busy ? null : (isConnected ? _disconnect : _connect),
                 child: _busy

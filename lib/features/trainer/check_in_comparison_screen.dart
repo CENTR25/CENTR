@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../widgets/desktop_frame.dart';
 import '../../widgets/check_in_feedback_card.dart';
 import '../../widgets/check_in_photo.dart';
 
@@ -668,6 +669,7 @@ class _GridPhotoViewerState extends State<_GridPhotoViewer> {
         children: [
           PageView.builder(
             controller: _ctrl,
+            scrollBehavior: const MouseDragScrollBehavior(),
             itemCount: widget.urls.length,
             onPageChanged: (i) => setState(() => _current = i),
             itemBuilder: (_, i) => InteractiveViewer(
@@ -679,6 +681,11 @@ class _GridPhotoViewerState extends State<_GridPhotoViewer> {
                 ),
               ),
             ),
+          ),
+          DesktopPagerArrows(
+            controller: _ctrl,
+            count: widget.urls.length,
+            current: _current,
           ),
           if (widget.feedback != null && widget.feedback!.trim().isNotEmpty)
             Positioned(

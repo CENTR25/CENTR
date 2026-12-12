@@ -170,8 +170,11 @@ class _ElegirPlanScreenState extends ConsumerState<ElegirPlanScreen> {
       context: context,
       builder: (ctx) {
         String? error;
+        // showDialog builds under the root (legacy violet) theme: pin Redesign.
         return StatefulBuilder(
-          builder: (ctx, setLocal) => AlertDialog(
+          builder: (ctx, setLocal) => Theme(
+            data: RedesignTheme.theme,
+            child: AlertDialog(
             backgroundColor: RedesignColors.primario700,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(RedesignRadius.card),
@@ -226,6 +229,7 @@ class _ElegirPlanScreenState extends ConsumerState<ElegirPlanScreen> {
                         .copyWith(color: RedesignColors.actionPrimaryDark)),
               ),
             ],
+          ),
           ),
         );
       },

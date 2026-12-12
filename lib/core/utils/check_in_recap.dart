@@ -9,6 +9,8 @@ import 'planning.dart' show currentBlock;
 //
 // Period = previous check-in .. latest check-in (by created_at). With a single
 // check-in it runs from the student's first recorded activity to that check-in.
+// With no check-in at all the recap still works: the period ends today and
+// starts at the student's first activity (capped to the last 30 days).
 
 const _monthsEs = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -49,6 +51,7 @@ class LoadGain {
 }
 
 class CheckInRecap {
+  /// Empty when the student has no check-in yet (recap of activity only).
   final String checkInId;
   final DateTime periodStart;
   final DateTime periodEnd;
@@ -93,7 +96,9 @@ class CheckInRecap {
     required this.afterDate,
   });
 
-  /// "septiembre" — month of the latest check-in.
+  bool get hasCheckIn => checkInId.isNotEmpty;
+
+  /// "septiembre" — month of the latest check-in (or of today without one).
   String get monthName => monthNameEs(latestCheckInAt.month);
 }
 
@@ -129,8 +134,7 @@ Map<String, double> _maxByExercise(Object? setLogs) {
   return out;
 }
 
-/// Returns null when the student has no check-in yet.
-CheckInRecap? computeCheckInRecap(
+CheckInRecap computeCheckInRecap(
   Map<String, dynamic> student, {
   DateTime? now,
 }) {
@@ -143,11 +147,9 @@ CheckInRecap? computeCheckInRecap(
         Map<String, dynamic>.from(c),
   ]..sort((a, b) =>
       asDate(b['created_at'])!.compareTo(asDate(a['created_at'])!));
-  if (checkIns.isEmpty) return null;
-
-  final latest = checkIns.first;
+  final latest = checkIns.isEmpty ? null : checkIns.first;
   final prev = checkIns.length > 1 ? checkIns[1] : null;
-  final end = asDate(latest['created_at'])!;
+  final end = latest == null ? today : asDate(latest['created_at'])!;
 
   // Completed sessions with a usable timestamp, ascending.
   final sessions = [
@@ -181,6 +183,9 @@ CheckInRecap? computeCheckInRecap(
     start = candidates.isNotEmpty && candidates.first.isBefore(end)
         ? candidates.first
         : end.subtract(const Duration(days: 30));
+    // No check-in: a monthly recap, not an all-time one.
+    final monthAgo = end.subtract(const Duration(days: 30));
+    if (latest == null && start.isBefore(monthAgo)) start = monthAgo;
   }
 
   bool inPeriod(DateTime t) => t.isAfter(start) && !t.isAfter(end);
@@ -247,12 +252,12 @@ CheckInRecap? computeCheckInRecap(
   }
 
   return CheckInRecap(
-    checkInId: asStr(latest['id']) ?? '',
+    checkInId: latest == null ? '' : asStr(latest['id']) ?? '',
     periodStart: start,
     periodEnd: end,
     latestCheckInAt: end,
-    isReviewed: latest['reviewed_at'] != null,
-    feedback: asStr(latest['trainer_feedback']),
+    isReviewed: latest != null && latest['reviewed_at'] != null,
+    feedback: latest == null ? null : asStr(latest['trainer_feedback']),
     sessionsDone: done,
     sessionsPlanned: planned,
     adherencePct: adherence,
@@ -263,8 +268,8 @@ CheckInRecap? computeCheckInRecap(
     topGains: gains.take(3).toList(),
     beforePhotoUrl: prev == null ? null : _firstPhoto(prev),
     beforeDate: prev == null ? null : asDate(prev['created_at']),
-    afterPhotoUrl: _firstPhoto(latest),
-    afterDate: end,
+    afterPhotoUrl: latest == null ? null : _firstPhoto(latest),
+    afterDate: latest == null ? null : end,
   );
 }
 

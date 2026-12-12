@@ -8,6 +8,7 @@ import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_mode_provider.dart';
 import 'core/routing/app_router.dart';
+import 'widgets/desktop_frame.dart';
 import 'widgets/install_app_prompt.dart';
 import 'widgets/student_access_gate.dart';
 import 'services/auth_service.dart' show PasswordRecoveryFlag;
@@ -107,11 +108,14 @@ class NorthStarApp extends ConsumerWidget {
       routerConfig: router,
       // Web-only "Agregar a Inicio" pop-up; no-ops on android/ios and when
       // already installed.
-      builder: (context, child) => Stack(
-        children: [
-          StudentAccessGate(child: child ?? const SizedBox.shrink()),
-          if (kIsWeb) const InstallAppPrompt(),
-        ],
+      // DesktopFrame: centered app column on desktop-sized web windows only.
+      builder: (context, child) => DesktopFrame(
+        child: Stack(
+          children: [
+            StudentAccessGate(child: child ?? const SizedBox.shrink()),
+            if (kIsWeb) const InstallAppPrompt(),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../widgets/desktop_frame.dart';
 import '../../widgets/check_in_feedback_card.dart';
 import '../../widgets/check_in_photo.dart';
 import '../../services/student_service.dart';
@@ -348,6 +349,7 @@ class _CheckInPhotoViewerScreenState extends State<CheckInPhotoViewerScreen> {
         children: [
           PageView.builder(
             controller: _controller,
+            scrollBehavior: const MouseDragScrollBehavior(),
             itemCount: widget.urls.length,
             onPageChanged: (i) => setState(() => _current = i),
             itemBuilder: (context, i) {
@@ -361,6 +363,11 @@ class _CheckInPhotoViewerScreenState extends State<CheckInPhotoViewerScreen> {
                 ),
               );
             },
+          ),
+          DesktopPagerArrows(
+            controller: _controller,
+            count: widget.urls.length,
+            current: _current,
           ),
           if (widget.feedback != null && widget.feedback!.trim().isNotEmpty)
             Positioned(

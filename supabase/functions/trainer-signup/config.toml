@@ -1,0 +1,2 @@
+[functions.trainer-signup]
+verify_jwt = false

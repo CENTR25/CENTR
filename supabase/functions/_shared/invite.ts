@@ -10,12 +10,17 @@ const esc = (v: string) =>
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // "como entrenador" / "como profe de sala de X" / "como gimnasio".
-export type InviteRole = { kind: "trainer" } | { kind: "paid_trainer"; plan: string } | { kind: "gym_trainer"; gym: string } | {
+export type InviteRole = { kind: "trainer" } | { kind: "paid_trainer"; plan: string } | { kind: "free_trainer" } | {
+  kind: "gym_trainer";
+  gym: string;
+} | {
   kind: "gym";
 };
 const roleLine = (r: InviteRole) =>
   r.kind === "paid_trainer"
     ? `como entrenador. Tu pago del ${r.plan} fue confirmado`
+    : r.kind === "free_trainer"
+    ? "como entrenador. Tu cuenta gratis ya está lista"
     : r.kind === "gym"
     ? "como gimnasio"
     : r.kind === "gym_trainer"

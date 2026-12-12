@@ -375,7 +375,7 @@
             <strong>Base · Gratis</strong>
             <span>1 alumno, 1 rutina y 1 plan de alimentación. Arrancá a probar PRGS sin costo.</span>
           </div>
-          <a href="/login" class="btn btn--outline btn--sm">Probar gratis</a>
+          <button type="button" class="btn btn--outline btn--sm" data-signup-open>Probar gratis</button>
         </div>
 
         <div class="includes">
@@ -585,6 +585,27 @@
     </form>
   </dialog>
 
+  <dialog class="checkout" id="signup" aria-labelledby="signup-title">
+    <form class="checkout__form" id="signup-form" novalidate>
+      <button type="button" class="checkout__close" data-close aria-label="Cerrar">&times;</button>
+      <h3 class="checkout__title" id="signup-title">Probá PRGS gratis</h3>
+      <p class="checkout__lead" data-msg role="status">Creá tu cuenta de entrenador con el plan Base: 1 alumno, sin tarjeta. Te mandamos un mail para activarla y elegir tu contraseña.</p>
+      <div data-fields>
+        <label class="checkout__field">Nombre
+          <input name="name" type="text" autocomplete="name" required minlength="2" maxlength="80">
+        </label>
+        <label class="checkout__field" style="margin-top:12px">Email
+          <input name="email" type="email" autocomplete="email" required maxlength="254">
+        </label>
+        <!-- Honeypot: hidden from people, bots fill it. -->
+        <label class="hp" aria-hidden="true">Sitio web <input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+      </div>
+      <p class="checkout__error" role="alert" hidden></p>
+      <button type="submit" class="btn btn--primary btn--block">Crear mi cuenta gratis</button>
+      <p class="checkout__lead small">¿Ya tenés cuenta? <a href="/login">Ingresá</a></p>
+    </form>
+  </dialog>
+
   <script>
     // Menú mobile
     const toggle = document.querySelector('.menu-toggle');
@@ -754,6 +775,48 @@
           err.hidden = false;
         } finally {
           submit.disabled = false;
+        }
+      });
+    })();
+  </script>
+  <script>
+    // Free trainer signup ("Probar gratis"): trainer-signup creates the account
+    // on the free plan and emails the activation link. Same answer whether or
+    // not the email already has an account.
+    (() => {
+      const FN = 'https://wtvjpxvcarclkxstmefr.supabase.co/functions/v1/trainer-signup';
+      const dlg = document.getElementById('signup');
+      const form = document.getElementById('signup-form');
+      const msg = form.querySelector('[data-msg]');
+      const fields = form.querySelector('[data-fields]');
+      const err = form.querySelector('.checkout__error');
+      const submit = form.querySelector('[type=submit]');
+      const lead = msg.textContent;
+      document.querySelectorAll('[data-signup-open]').forEach(b => b.addEventListener('click', () => {
+        form.reset(); msg.textContent = lead; fields.hidden = submit.hidden = false; err.hidden = true;
+        dlg.showModal(); form.elements.namedItem('name').focus();
+      }));
+      dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+      dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!form.reportValidity()) return;
+        err.hidden = true; submit.disabled = true; submit.textContent = 'Creando tu cuenta…';
+        const f = form.elements;
+        try {
+          const res = await fetch(FN, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: f.namedItem('name').value, email: f.namedItem('email').value, website: f.namedItem('website').value }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Algo salió mal. Probá de nuevo.');
+          window.dataLayer && window.dataLayer.push({ event: 'sign_up', method: 'free_trainer' });
+          msg.textContent = `¡Listo! Te enviamos un mail a ${f.namedItem('email').value} con el link para activar tu cuenta. Revisá también la carpeta de spam. Si ya tenías cuenta, ingresá con tu contraseña.`;
+          fields.hidden = submit.hidden = true;
+        } catch (x) {
+          err.textContent = x.message; err.hidden = false;
+        } finally {
+          submit.disabled = false; submit.textContent = 'Crear mi cuenta gratis';
         }
       });
     })();

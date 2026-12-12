@@ -918,3 +918,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 .checkout-note strong { color: var(--c-text); font-weight: 600; }
 .checkout-note__icon { flex: none; margin-top: 1px; }
+
+/* Signup honeypot: off-screen, not display:none (some bots skip hidden fields) */
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.checkout__lead.small { font-size: 13px; text-align: center; }
+.checkout__lead a { color: var(--c-accent); }

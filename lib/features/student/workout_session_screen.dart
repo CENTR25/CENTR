@@ -948,10 +948,9 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                             fontSize: 13,
                           ),
                         ),
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        _AutoScrollText(
+                          key: ValueKey(name),
+                          text: name,
                           style: const TextStyle(
                             fontFamily: 'Metropolis',
                             color: RedesignColors.primario50,
@@ -2369,6 +2368,68 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
 // Helper widgets
 // ---------------------------------------------------------------------------
 
+/// Single-line text that, when it overflows, slowly scrolls to reveal the
+/// rest and loops back (marquee), instead of being cut with an ellipsis.
+class _AutoScrollText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  const _AutoScrollText({super.key, required this.text, required this.style});
+
+  @override
+  State<_AutoScrollText> createState() => _AutoScrollTextState();
+}
+
+class _AutoScrollTextState extends State<_AutoScrollText> {
+  final _controller = ScrollController();
+  bool _running = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loop());
+  }
+
+  Future<void> _loop() async {
+    if (_running) return;
+    _running = true;
+    while (mounted && _controller.hasClients) {
+      final max = _controller.position.maxScrollExtent;
+      if (max <= 0) break;
+      await Future.delayed(const Duration(milliseconds: 1500));
+      if (!mounted || !_controller.hasClients) break;
+      await _controller.animateTo(
+        max,
+        duration: Duration(milliseconds: (max * 30).round()),
+        curve: Curves.linear,
+      );
+      await Future.delayed(const Duration(milliseconds: 1200));
+      if (!mounted || !_controller.hasClients) break;
+      await _controller.animateTo(
+        0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOut,
+      );
+    }
+    _running = false;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      controller: _controller,
+      scrollDirection: Axis.horizontal,
+      physics: const NeverScrollableScrollPhysics(),
+      child: Text(widget.text, maxLines: 1, softWrap: false, style: widget.style),
+    );
+  }
+}
+
 class _CircleIconButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -2621,7 +2682,7 @@ class _ValueBox extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 110,
-      padding: const EdgeInsets.symmetric(vertical: 14),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
       decoration: BoxDecoration(
         color: RedesignColors.primario800,
         borderRadius: BorderRadius.circular(18),

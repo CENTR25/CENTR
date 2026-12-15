@@ -3,87 +3,17 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/theme/theme_redesign.dart';
-
 // ---------------------------------------------------------------------------
-// Desktop web presentation. PRGS is designed for phones (390pt Figma); on a
-// wide browser window the screens used to stretch edge to edge. These helpers
-// only kick in on desktop-sized WEB windows, so phones (portrait or landscape)
-// and the native apps render exactly as before.
+// Desktop web helpers. These only kick in on desktop-sized WEB windows, so
+// phones (portrait or landscape) and the native apps are unaffected.
 // ---------------------------------------------------------------------------
-
-/// Width of the app column on desktop web.
-const double kDesktopAppWidth = 560;
 
 /// True on a desktop-sized web window: wide AND tall, so a phone in landscape
 /// (≈844×390) never qualifies.
-/// Reads the real browser window (View), not MediaQuery: inside [DesktopFrame]
-/// MediaQuery reports the narrow app column.
 bool isDesktopWeb(BuildContext context) {
   if (!kIsWeb) return false;
-  MediaQuery.sizeOf(context); // rebuild on resize
-  final view = View.of(context);
-  final size = view.physicalSize / view.devicePixelRatio;
+  final size = MediaQuery.sizeOf(context);
   return size.width >= 900 && size.height >= 560;
-}
-
-/// Wraps the whole app (MaterialApp.builder). On desktop web the app renders
-/// as a centered column over a navy backdrop; everything else passes through.
-class DesktopFrame extends StatelessWidget {
-  final Widget child;
-  const DesktopFrame({super.key, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    if (!isDesktopWeb(context)) return child;
-    final mq = MediaQuery.of(context);
-    final width = kDesktopAppWidth;
-    return ColoredBox(
-      color: const Color(0xFF00111F),
-      child: Stack(
-        children: [
-          // Soft teal/navy glow behind the column.
-          const Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(0, -0.6),
-                  radius: 1.1,
-                  colors: [Color(0xFF0B2E4A), Color(0xFF00111F)],
-                ),
-              ),
-            ),
-          ),
-          Center(
-            child: Container(
-              width: width,
-              height: mq.size.height,
-              decoration: const BoxDecoration(
-                color: RedesignColors.background,
-                boxShadow: [
-                  BoxShadow(
-                    color: Color(0x66000000),
-                    blurRadius: 40,
-                    spreadRadius: 4,
-                  ),
-                ],
-                border: Border.symmetric(
-                  vertical: BorderSide(color: Color(0x1FFFFFFF)),
-                ),
-              ),
-              clipBehavior: Clip.hardEdge,
-              // Screens that size themselves from MediaQuery see the column,
-              // not the browser window.
-              child: MediaQuery(
-                data: mq.copyWith(size: Size(width, mq.size.height)),
-                child: child,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Large prev/next arrows (+ ←/→ keys and mouse drag) for a full-screen photo

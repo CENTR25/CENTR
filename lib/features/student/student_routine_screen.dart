@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/dropset.dart';
+import '../../core/utils/superset_groups.dart';
 import '../../services/active_workout_service.dart';
 import '../../services/student_service.dart';
 import 'exercise_detail_screen.dart';
@@ -611,6 +613,20 @@ class _DayContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final count = dayExercises.length;
     final mins = _estimateMinutes();
+    // Same superset detection as the workout session: consecutive rows with
+    // the same superset_group, capped at kMaxSupersetSize.
+    final blockOf = List<int>.filled(count, 0);
+    final inSuperset = List<bool>.filled(count, false);
+    final blocks = foldGroupsToBlocks(
+      [for (final e in dayExercises) supersetGroupOf(e)],
+      maxSize: kMaxSupersetSize,
+    );
+    for (var b = 0; b < blocks.length; b++) {
+      for (final i in blocks[b]) {
+        blockOf[i] = b;
+        inSuperset[i] = blocks[b].length > 1;
+      }
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 120),
@@ -643,14 +659,27 @@ class _DayContent extends ConsumerWidget {
             children: [
               for (var i = 0; i < dayExercises.length; i++) ...[
                 if (i > 0)
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: RedesignColors.primario600,
-                    indent: 18,
-                    endIndent: 18,
-                  ),
-                _ExerciseRow(number: i + 1, exerciseData: dayExercises[i]),
+                  // Superset mates are joined by a teal link instead of the
+                  // regular divider.
+                  inSuperset[i] && blockOf[i] == blockOf[i - 1]
+                      ? Container(
+                          height: 1,
+                          margin: const EdgeInsets.only(left: 54, right: 18),
+                          color: RedesignColors.secundario500
+                              .withValues(alpha: 0.25),
+                        )
+                      : const Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: RedesignColors.primario600,
+                          indent: 18,
+                          endIndent: 18,
+                        ),
+                _ExerciseRow(
+                  number: i + 1,
+                  exerciseData: dayExercises[i],
+                  inSuperset: inSuperset[i],
+                ),
               ],
             ],
           ),
@@ -779,8 +808,13 @@ class _CardioBanner extends StatelessWidget {
 class _ExerciseRow extends StatelessWidget {
   final int number;
   final Map<String, dynamic> exerciseData;
+  final bool inSuperset;
 
-  const _ExerciseRow({required this.number, required this.exerciseData});
+  const _ExerciseRow({
+    required this.number,
+    required this.exerciseData,
+    this.inSuperset = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -790,8 +824,9 @@ class _ExerciseRow extends StatelessWidget {
     final reps = _displayReps(exerciseData['reps_target']?.toString() ?? '10');
     final rest = (exerciseData['rest_seconds'] as num?)?.toInt() ?? 60;
     final muscle = (exercise['muscle_group'] as String?)?.trim() ?? '';
+    final dropset = dropsetOf(exerciseData);
 
-    return GestureDetector(
+    final row = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.push(
         context,
@@ -840,6 +875,28 @@ class _ExerciseRow extends StatelessWidget {
                     rest: rest,
                     muscle: muscle,
                   ),
+                  if (inSuperset || dropset != null) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (inSuperset)
+                          const _Badge(
+                            key: Key('superset-badge'),
+                            icon: Icons.link_rounded,
+                            label: 'Superserie',
+                          ),
+                        if (dropset != null)
+                          _Badge(
+                            key: const Key('dropset-badge'),
+                            icon: Icons.trending_down_rounded,
+                            label:
+                                'Dropset S${dropsetSeriesLabel(dropset.sets)}',
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -853,7 +910,50 @@ class _ExerciseRow extends StatelessWidget {
         ),
       ),
     );
+    if (!inSuperset) return row;
+    // Teal bar on the left groups the superset members visually.
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(
+          left: BorderSide(color: RedesignColors.secundario500, width: 3),
+        ),
+      ),
+      child: row,
+    );
   }
+}
+
+/// Small teal pill used for "Superserie" / "Dropset S2-3" on the day list.
+class _Badge extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _Badge({super.key, required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: RedesignColors.secundario500.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: RedesignColors.secundario300),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.secundario200,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _StatsLine extends StatelessWidget {

@@ -31,13 +31,14 @@ class _NoopActiveWorkout extends ActiveWorkoutNotifier {
 
 class _FakeStudentService implements StudentService {
   final List<Map<String, dynamic>> saved = [];
+  List<Map<String, dynamic>> recent = [];
 
   @override
   Future<List<Map<String, dynamic>>> getRecentWorkoutSessions(
     dynamic routineId, {
     int limit = 4,
   }) async =>
-      [];
+      recent;
 
   @override
   Future<void> saveWorkoutSession(Map<String, dynamic> logData) async {
@@ -54,9 +55,11 @@ Map<String, dynamic> _ex(String id, int order, String name,
         int rest = 30,
         String reps = '10',
         int? dropSet,
+        List<int>? dropSets,
         int? drops}) =>
     {
       'dropset_set': dropSet,
+      'dropset_sets': dropSets,
       'dropset_drops': drops,
       'id': 're-$id',
       'order_index': order,
@@ -82,8 +85,9 @@ void main() {
   });
 
   Future<_FakeStudentService> pumpScreen(
-      WidgetTester tester, List<Map<String, dynamic>> exercises) async {
-    final fake = _FakeStudentService();
+      WidgetTester tester, List<Map<String, dynamic>> exercises,
+      {List<Map<String, dynamic>> recent = const []}) async {
+    final fake = _FakeStudentService()..recent = recent;
     await tester.pumpWidget(ProviderScope(
       overrides: [
         studentServiceProvider.overrideWithValue(fake),
@@ -362,5 +366,129 @@ void main() {
       expect(find.byKey(const Key('dropset-banner')), findsOneWidget);
       debugDefaultTargetPlatformOverride = null;
     });
+  });
+
+  group('superset reps box', () {
+    Future<double> repsFontAt(WidgetTester tester, double width) async {
+      tester.view.physicalSize = Size(width, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await pumpScreen(tester, [
+        _ex('a', 0, 'Press banca', group: 'A', reps: '10-12'),
+        _ex('b', 1, 'Aperturas', group: 'A', reps: '12-15'),
+      ]);
+      expect(tester.takeException(), isNull);
+      final reps = tester.widget<TextField>(find.byType(TextField).at(1));
+      debugDefaultTargetPlatformOverride = null;
+      return reps.style!.fontSize!;
+    }
+
+    testWidgets('range hint shrinks to fit at 320 wide', (tester) async {
+      expect(await repsFontAt(tester, 320), lessThan(34));
+    });
+
+    testWidgets('range hint shrinks to fit at 375 wide', (tester) async {
+      final size = await repsFontAt(tester, 375);
+      expect(size, lessThan(34));
+      expect(size, greaterThanOrEqualTo(16));
+    });
+
+    testWidgets('wide screen keeps the full size', (tester) async {
+      expect(await repsFontAt(tester, 900), 34);
+    });
+  });
+
+  group('set notes', () {
+    void bigView(WidgetTester tester) {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('note is saved keyed by exercise id and set', (tester) async {
+      bigView(tester);
+      final fake = await pumpScreen(tester, [
+        _ex('a', 0, 'Press banca', sets: 1),
+      ]);
+      await tester.tap(find.text('Agregar nota a esta serie'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const Key('set-note-field')), '  Me costó  ');
+      await tester.tap(find.byKey(const Key('set-note-save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Me costó'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).at(0), '50');
+      await tester.enterText(find.byType(TextField).at(1), '10');
+      await tester.tap(find.text('Comenzar descanso'));
+      await tester.pump();
+      expect(fake.saved, hasLength(1));
+      expect(fake.saved.single['set_notes'], {
+        'a': {'1': 'Me costó'},
+      });
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('no notes -> empty set_notes (key not sent by the service)',
+        (tester) async {
+      bigView(tester);
+      final fake = await pumpScreen(tester, [
+        _ex('a', 0, 'Press banca', sets: 1),
+      ]);
+      await tester.enterText(find.byType(TextField).at(0), '50');
+      await tester.enterText(find.byType(TextField).at(1), '10');
+      await tester.tap(find.text('Comenzar descanso'));
+      await tester.pump();
+      expect(fake.saved.single['set_notes'], isEmpty);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets("shows last time's note for the same series",
+        (tester) async {
+      bigView(tester);
+      await pumpScreen(tester, [
+        _ex('a', 0, 'Press banca'),
+      ], recent: [
+        {
+          'created_at': '2026-12-01T10:00:00Z',
+          'set_logs': {
+            'a': {'1': 40}
+          },
+          'reps_logs': {
+            'a': {'1': 10}
+          },
+          'set_notes': {
+            'a': {'1': 'Bajar el banco'}
+          },
+        },
+      ]);
+      await tester.pump();
+      expect(find.text('La vez pasada: Bajar el banco'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
+  testWidgets('multi-series dropset shows the banner on every chosen series',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await pumpScreen(tester, [
+      _ex('a', 0, 'Press banca',
+          sets: 3, dropSet: 1, dropSets: [1, 3], drops: 1),
+    ]);
+    final shown = <bool>[];
+    for (var s = 1; s <= 3; s++) {
+      shown.add(find.byKey(const Key('dropset-banner')).evaluate().isNotEmpty);
+      if (s == 3) break;
+      await tester.enterText(find.byType(TextField).at(0), '50');
+      await tester.enterText(find.byType(TextField).at(1), '10');
+      await tester.tap(find.text('Comenzar descanso'));
+      await tester.pump();
+      await tester.tap(find.text('Saltar descanso'));
+      await tester.pump();
+    }
+    expect(shown, [true, false, true]);
+    debugDefaultTargetPlatformOverride = null;
   });
 }

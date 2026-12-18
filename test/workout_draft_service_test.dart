@@ -119,4 +119,32 @@ void main() {
     expect(old.containsKey('pending_extra'), isFalse);
     expect(WorkoutDraft.fromJson(old).pendingExtra, isEmpty);
   });
+
+  test('recordedNotes round-trips and is absent from old drafts', () {
+    final withNotes = WorkoutDraft(
+      routineId: 'r1',
+      dayNumber: 1,
+      startedAt: null,
+      exerciseCount: 2,
+      visitOrder: const [0, 1],
+      visitPos: 0,
+      currentSet: 2,
+      recordedWeights: const {},
+      recordedReps: const {},
+      pendingWeight: '',
+      pendingReps: '',
+      recordedNotes: const {
+        0: {1: 'Me dolió el hombro', 2: 'Subir 2 kg'},
+      },
+      savedAt: DateTime(2026, 1, 1),
+    );
+    final restored = WorkoutDraft.fromJson(withNotes.toJson());
+    expect(restored.recordedNotes, {
+      0: {1: 'Me dolió el hombro', 2: 'Subir 2 kg'},
+    });
+
+    final old = _make().toJson();
+    expect(old.containsKey('recorded_notes'), isFalse);
+    expect(WorkoutDraft.fromJson(old).recordedNotes, isEmpty);
+  });
 }

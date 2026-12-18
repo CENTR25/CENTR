@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/meal_times.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/set_notes.dart';
 import '../../services/trainer_service.dart';
 import 'session_detail_screen.dart';
 
@@ -514,6 +515,19 @@ class _SessionRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (sessionHasNotes(log))
+              const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Tooltip(
+                  message: 'Tiene notas del alumno',
+                  child: Icon(
+                    Icons.sticky_note_2_outlined,
+                    key: Key('session-has-notes'),
+                    color: RedesignColors.secundario300,
+                    size: 18,
+                  ),
+                ),
+              ),
             if (onTap != null)
               const Icon(
                 Icons.chevron_right,

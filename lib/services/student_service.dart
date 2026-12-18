@@ -844,6 +844,11 @@ class StudentService {
             logData['set_logs'], // Stores the recorded weights per exercise/set
         'reps_logs':
             logData['reps_logs'], // Stores the recorded reps per exercise/set
+        // Optional per-set notes; only sent when present so saves keep
+        // working before the set_notes migration.
+        if (logData['set_notes'] is Map &&
+            (logData['set_notes'] as Map).isNotEmpty)
+          'set_notes': logData['set_notes'],
       });
       debugPrint('✅ Workout session log saved successfully');
       if (logData['is_completed'] == true) Analytics.studentSession();

@@ -129,8 +129,8 @@ class GymRoutineViewScreen extends ConsumerWidget {
     final ds = dropsetOf(Map<String, dynamic>.from(e));
     if (ds != null) {
       parts.add(ds.drops > 1
-          ? 'drop set x${ds.drops} (serie ${ds.set})'
-          : 'drop set (serie ${ds.set})');
+          ? 'drop set x${ds.drops} (${dropsetSeriesText(ds.sets)})'
+          : 'drop set (${dropsetSeriesText(ds.sets)})');
     }
     final c = (e['comment'] ?? '').toString();
     if (c.isNotEmpty) parts.add(c);

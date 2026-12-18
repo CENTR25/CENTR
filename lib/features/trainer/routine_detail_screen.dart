@@ -682,7 +682,7 @@ class _RoutineDetailScreenState extends ConsumerState<RoutineDetailScreen>
         reps: repsTarget,
         restTime: '${exercise['rest_seconds'] ?? 60}s',
         notes: exercise['comment'] as String?,
-        dropsetSet: dropsetOf(exercise)?.set,
+        dropsetSets: dropsetOf(exercise)?.sets,
         dropsetDrops: dropsetOf(exercise)?.drops,
       );
       ref.invalidate(routineDetailProvider(widget.routineId));
@@ -1222,8 +1222,8 @@ class _ExerciseCard extends StatelessWidget {
                     _InfoChip(
                       icon: Icons.trending_down_rounded,
                       label: d.drops > 1
-                          ? 'Drop set x${d.drops} · serie ${d.set}'
-                          : 'Drop set · serie ${d.set}',
+                          ? 'Drop set x${d.drops} · ${dropsetSeriesText(d.sets)}'
+                          : 'Drop set · ${dropsetSeriesText(d.sets)}',
                     ),
                 ],
               ),
@@ -1989,9 +1989,9 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
   String? _defaultRestError;
   String _comments = '';
   bool _isLoading = false;
-  // Dropset reminder (series + number of drops). Off = both columns null.
+  // Dropset reminder (series + number of drops). Off = columns null.
   bool _dropset = false;
-  int _dropsetSet = 3;
+  List<int> _dropsetSets = [3];
   int _dropsetDrops = 1;
 
   // Search/filter state (step 0)
@@ -2022,10 +2022,10 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
     final ds = dropsetOf(ex);
     if (ds != null) {
       _dropset = true;
-      _dropsetSet = clampDropsetSet(ds.set, _sets);
+      _dropsetSets = clampDropsetSets(ds.sets, _sets);
       _dropsetDrops = ds.drops;
     } else {
-      _dropsetSet = _sets;
+      _dropsetSets = [_sets];
     }
 
     final repsTarget = ex['reps_target']?.toString() ?? '10-12';
@@ -2056,7 +2056,8 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
       ];
       // Keep the dropset series valid; with no dropset yet it tracks the
       // last series (the default).
-      _dropsetSet = _dropset ? clampDropsetSet(_dropsetSet, newSets) : newSets;
+      _dropsetSets =
+          _dropset ? clampDropsetSets(_dropsetSets, newSets) : [newSets];
       _sets = newSets;
     });
   }
@@ -2506,7 +2507,7 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
                   onChanged: (v) => setState(() {
                     _dropset = v;
                     if (v) {
-                      _dropsetSet = _sets;
+                      _dropsetSets = [_sets];
                       _dropsetDrops = _dropsetDrops.clamp(1, kMaxDropsetDrops);
                     }
                   }),
@@ -2515,7 +2516,7 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
             ),
             if (_dropset) ...[
               const SizedBox(height: 8),
-              Text('¿En qué serie?',
+              Text('¿En qué series? (podés elegir varias)',
                   style: RedesignType.label
                       .copyWith(color: RedesignColors.primario300)),
               const SizedBox(height: 6),
@@ -2524,8 +2525,8 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
                 runSpacing: 8,
                 children: [
                   for (var i = 1; i <= _sets; i++)
-                    pill('$i', _dropsetSet == i,
-                        () => setState(() => _dropsetSet = i)),
+                    pill('$i', _dropsetSets.contains(i),
+                        () => setState(() => _toggleDropsetSet(i))),
                 ],
               ),
               const SizedBox(height: 12),
@@ -2547,6 +2548,17 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
         ),
       ),
     );
+  }
+
+  /// Multi-select: toggle series [i], never leaving the selection empty.
+  void _toggleDropsetSet(int i) {
+    if (_dropsetSets.contains(i)) {
+      if (_dropsetSets.length > 1) {
+        _dropsetSets = [..._dropsetSets]..remove(i);
+      }
+    } else {
+      _dropsetSets = [..._dropsetSets, i]..sort();
+    }
   }
 
   Future<void> _saveDefaultRest() async {
@@ -2602,13 +2614,11 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
           'weight_target': null,
           // Dropset columns only when needed so saves work pre-migration:
           // set when on, cleared (null) only if the exercise had one.
-          if (_dropset) ...{
-            'dropset_set': clampDropsetSet(_dropsetSet, _sets),
-            'dropset_drops': _dropsetDrops,
-          } else if (dropsetOf(widget.existingExercise!) != null) ...{
-            'dropset_set': null,
-            'dropset_drops': null,
-          },
+          ...dropsetWriteFields(
+            _dropset ? clampDropsetSets(_dropsetSets, _sets) : null,
+            _dropset ? _dropsetDrops : null,
+            existing: widget.existingExercise,
+          ),
         });
         // Superset: series and rest are shared by every member.
         for (final mate in widget.groupMates) {
@@ -2619,7 +2629,12 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
                 mate['reps_target']?.toString() ?? '10-12', _sets),
             // Series are shared: keep a mate's dropset inside the new count.
             if (dropsetOf(mate) case final md?)
-              if (md.set > _sets) 'dropset_set': _sets,
+              if (md.sets.last > _sets)
+                ...dropsetWriteFields(
+                  clampDropsetSets(md.sets, _sets),
+                  md.drops,
+                  existing: mate,
+                ),
           });
         }
       } else {
@@ -2631,7 +2646,7 @@ class _AddExerciseSheetState extends ConsumerState<_AddExerciseSheet> {
           reps: finalReps,
           restTime: '${_rest}s',
           notes: _comments.isNotEmpty ? _comments : null,
-          dropsetSet: _dropset ? clampDropsetSet(_dropsetSet, _sets) : null,
+          dropsetSets: _dropset ? clampDropsetSets(_dropsetSets, _sets) : null,
           dropsetDrops: _dropset ? _dropsetDrops : null,
         );
       }

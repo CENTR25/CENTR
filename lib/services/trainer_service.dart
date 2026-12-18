@@ -5,12 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/analytics/analytics.dart';
 import '../core/utils/cardio_format.dart';
+import '../core/utils/billing_format.dart' show asStr;
+import '../core/utils/dropset.dart';
 import 'supabase_service.dart';
 import 'storage_service.dart';
 import 'exercise_import.dart';
 import '../core/constants/app_constants.dart';
 import '../models/trainer_task_model.dart';
 import '../models/athlete_schedule_slot.dart';
+import '../models/plan_folder.dart';
 
 /// Service for trainer-specific operations
 class TrainerService {
@@ -906,7 +909,7 @@ class TrainerService {
     String? restTime,
     int orderIndex = -1,
     String? notes,
-    int? dropsetSet,
+    List<int>? dropsetSets,
     int? dropsetDrops,
   }) async {
     // Parse rest time to seconds
@@ -935,10 +938,7 @@ class TrainerService {
       'order_index': orderIndex,
       'comment': notes, // Schema uses comment, not notes
       // Only sent when set so non-dropset inserts work before the migration.
-      if (dropsetSet != null && dropsetDrops != null) ...{
-        'dropset_set': dropsetSet,
-        'dropset_drops': dropsetDrops,
-      },
+      ...dropsetWriteFields(dropsetSets, dropsetDrops),
     });
   }
 
@@ -1306,10 +1306,10 @@ class TrainerService {
             'superset_group': ex['superset_group'],
             'comment': ex['comment'],
             'weight_target': ex['weight_target'],
-            if (ex['dropset_set'] != null && ex['dropset_drops'] != null) ...{
-              'dropset_set': ex['dropset_set'],
-              'dropset_drops': ex['dropset_drops'],
-            },
+            ...dropsetWriteFields(
+              dropsetOf(Map<String, dynamic>.from(ex))?.sets,
+              dropsetOf(Map<String, dynamic>.from(ex))?.drops,
+            ),
           },
       ]);
     }
@@ -1325,6 +1325,60 @@ class TrainerService {
           },
       ]);
     }
+  }
+
+  // ==================== PLAN FOLDERS ====================
+
+  /// The trainer's library folders of [kind] ('routine' | 'meal_plan'),
+  /// sorted by name. Returns null when folders are unavailable (e.g. the
+  /// `plan_folders` migration isn't applied yet) so the UI can hide them.
+  Future<List<PlanFolder>?> getMyPlanFolders(String kind) async {
+    try {
+      final trainerId = await _getTrainerId();
+      if (trainerId == null) return null;
+      final rows = await _client
+          .from('plan_folders')
+          .select('id, name, kind')
+          .eq('trainer_id', trainerId)
+          .eq('kind', kind)
+          .order('name');
+      return [
+        for (final r in rows) PlanFolder.fromJson(Map<String, dynamic>.from(r)),
+      ];
+    } catch (e) {
+      debugPrint('getMyPlanFolders($kind) unavailable: $e');
+      return null;
+    }
+  }
+
+  /// Creates a folder and returns its id.
+  Future<String> createPlanFolder(String kind, String name) async {
+    final trainerId = await _getTrainerId();
+    if (trainerId == null) throw Exception('No se encontró el entrenador');
+    final row = await _client
+        .from('plan_folders')
+        .insert({'trainer_id': trainerId, 'kind': kind, 'name': name.trim()})
+        .select('id')
+        .single();
+    return asStr(row['id']) ?? '';
+  }
+
+  Future<void> renamePlanFolder(String folderId, String name) async {
+    await _client
+        .from('plan_folders')
+        .update({'name': name.trim()})
+        .eq('id', folderId);
+  }
+
+  /// Deletes the folder; its routines/plans are un-filed (ON DELETE SET NULL).
+  Future<void> deletePlanFolder(String folderId) async {
+    await _client.from('plan_folders').delete().eq('id', folderId);
+  }
+
+  /// Files a routine (`table` = 'routines') or meal plan ('meal_plans') into
+  /// [folderId], or un-files it when null.
+  Future<void> setPlanFolder(String table, String id, String? folderId) async {
+    await _client.from(table).update({'folder_id': folderId}).eq('id', id);
   }
 
   // ==================== MEAL PLANS ====================
@@ -2788,6 +2842,13 @@ final myMealPlansProvider = FutureProvider<List<Map<String, dynamic>>>((
 ) async {
   final service = ref.watch(trainerServiceProvider);
   return service.getMyMealPlans();
+});
+
+/// Trainer library folders by kind ('routine' | 'meal_plan'); null when the
+/// folders feature is unavailable.
+final myPlanFoldersProvider =
+    FutureProvider.family<List<PlanFolder>?, String>((ref, kind) {
+  return ref.watch(trainerServiceProvider).getMyPlanFolders(kind);
 });
 
 /// Provider for exercises library

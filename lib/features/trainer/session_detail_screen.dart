@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/set_notes.dart';
 import '../../services/trainer_service.dart';
 
 /// Trainer view/edit of a single workout session's per-exercise weights & reps.
@@ -423,6 +424,10 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
 
   Widget _setRow(int exIndex, int setNumber, String exerciseId) {
     final prev = _prevLabel(exerciseId, exIndex, setNumber);
+    // Student's note for this set (read-only here; trainer saves only touch
+    // set_logs / reps_logs, so notes are never wiped).
+    final note =
+        setNoteOf(widget.session?['set_notes'], exerciseId, setNumber);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -469,6 +474,30 @@ class _SessionDetailScreenState extends ConsumerState<SessionDetailScreen> {
                 style: RedesignType.label.copyWith(
                   color: RedesignColors.primario400,
                 ),
+              ),
+            ),
+          if (note != null)
+            Padding(
+              key: ValueKey('set-note-$exerciseId-$setNumber'),
+              padding: const EdgeInsets.only(left: 64, top: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.sticky_note_2_outlined,
+                    size: 15,
+                    color: RedesignColors.secundario300,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      note,
+                      style: RedesignType.label.copyWith(
+                        color: RedesignColors.primario200,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],

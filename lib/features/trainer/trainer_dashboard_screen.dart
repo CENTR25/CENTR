@@ -44,6 +44,9 @@ import '../../../services/billing_service.dart';
 import '../../../models/billing_subscription.dart';
 import '../shared/redesign_toast.dart';
 import 'widgets/trainer_bottom_nav.dart';
+import 'widgets/plan_folder_widgets.dart';
+import '../../../core/utils/plan_library_filter.dart';
+import '../../../models/plan_folder.dart';
 import 'trainer_my_training_view.dart';
 
 class TrainerDashboardScreen extends ConsumerStatefulWidget {
@@ -2775,6 +2778,10 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
   _PlanesTab _tab = _PlanesTab.rutinas;
   final _searchCtrl = TextEditingController();
   String _query = '';
+  // Folder filter: null = all, kUnfiledFolder = no folder, else a folder id.
+  String? _folder;
+  // Routine day-count filter: null = any.
+  int? _dayCount;
 
   @override
   void dispose() {
@@ -2790,6 +2797,21 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
     // Profes de sala don't manage nutrition: Rutinas only, no toggle.
     final isGymTrainer = ref.watch(myTrainerGymProvider).valueOrNull != null;
     final isRutinas = isGymTrainer || _tab == _PlanesTab.rutinas;
+    final folderKind =
+        isRutinas ? PlanFolder.kindRoutine : PlanFolder.kindMealPlan;
+    // null = folders unavailable (migration not applied) -> no folder UI.
+    final folders = ref.watch(myPlanFoldersProvider(folderKind)).valueOrNull;
+    // Ignore a stale selection (folder deleted elsewhere).
+    final folder = folders == null ||
+            (_folder != null &&
+                _folder != kUnfiledFolder &&
+                !folders.any((f) => f.id == _folder))
+        ? null
+        : _folder;
+    final dayCounts = isRutinas
+        ? routineDayCounts(routinesAsync.valueOrNull ?? const [])
+        : const <int>[];
+    final dayCount = dayCounts.contains(_dayCount) ? _dayCount : null;
 
     return SingleChildScrollView(
       child: Column(
@@ -2849,6 +2871,8 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                             _tab = _PlanesTab.rutinas;
                             _query = '';
                             _searchCtrl.clear();
+                            _folder = null;
+                            _dayCount = null;
                           });
                         },
                       ),
@@ -2860,6 +2884,8 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                             _tab = _PlanesTab.alimentacion;
                             _query = '';
                             _searchCtrl.clear();
+                            _folder = null;
+                            _dayCount = null;
                           });
                         },
                       ),
@@ -2883,6 +2909,63 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                   ),
                 ),
                 const SizedBox(height: 14),
+
+                // ── Folder / day filters ────────────────────────────────
+                if (folders != null) ...[
+                  PlanFilterRow(
+                    chips: [
+                      PlanFilterChip(
+                        label: 'Todas',
+                        selected: folder == null,
+                        onTap: () => setState(() => _folder = null),
+                      ),
+                      for (final f in folders)
+                        PlanFilterChip(
+                          label: f.name,
+                          icon: Icons.folder_rounded,
+                          selected: folder == f.id,
+                          onTap: () => setState(() => _folder = f.id),
+                        ),
+                      PlanFilterChip(
+                        label: 'Sin carpeta',
+                        selected: folder == kUnfiledFolder,
+                        onTap: () =>
+                            setState(() => _folder = kUnfiledFolder),
+                      ),
+                      PlanFilterChip(
+                        label: 'Carpetas',
+                        icon: Icons.create_new_folder_outlined,
+                        selected: false,
+                        onTap: () => showManagePlanFoldersSheet(
+                          context,
+                          ref,
+                          kind: folderKind,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (dayCounts.length > 1) ...[
+                  PlanFilterRow(
+                    chips: [
+                      PlanFilterChip(
+                        label: 'Todos los días',
+                        selected: dayCount == null,
+                        onTap: () => setState(() => _dayCount = null),
+                      ),
+                      for (final n in dayCounts)
+                        PlanFilterChip(
+                          label: '$n ${n == 1 ? 'día' : 'días'}',
+                          selected: dayCount == n,
+                          onTap: () => setState(() => _dayCount = n),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (folders != null || dayCounts.length > 1)
+                  const SizedBox(height: 4),
 
                 // ── Create button ───────────────────────────────────────
                 SizedBox(
@@ -2915,19 +2998,18 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                 if (isRutinas)
                   routinesAsync.when(
                     data: (routines) {
-                      final filtered = _query.isEmpty
-                          ? routines
-                          : routines
-                                .where(
-                                  (r) => (r['title'] as String? ?? '')
-                                      .toLowerCase()
-                                      .contains(_query),
-                                )
-                                .toList();
+                      final filtered = filterPlanLibrary(
+                        routines,
+                        query: _query,
+                        folder: folder,
+                        dayCount: dayCount,
+                      );
                       if (filtered.isEmpty) {
                         return _PlanesEmptyState(
                           message: _query.isEmpty
-                              ? 'Sin rutinas'
+                              ? (folder != null || dayCount != null
+                                    ? 'Sin rutinas con este filtro'
+                                    : 'Sin rutinas')
                               : 'Sin resultados para "$_query"',
                         );
                       }
@@ -2942,6 +3024,15 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                                 return (r['objective'] as String?) ??
                                     'Sin objetivo';
                               }(),
+                              onMore: folders == null
+                                  ? null
+                                  : () => showMoveToPlanFolderSheet(
+                                      context,
+                                      ref,
+                                      kind: PlanFolder.kindRoutine,
+                                      itemId: asStr(r['id']) ?? '',
+                                      currentFolderId: asStr(r['folder_id']),
+                                    ),
                               onTap: () => Navigator.push(
                                 context,
                                 MaterialPageRoute(
@@ -2972,19 +3063,17 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                 else
                   mealPlansAsync.when(
                     data: (plans) {
-                      final filtered = _query.isEmpty
-                          ? plans
-                          : plans
-                                .where(
-                                  (p) => (p['title'] as String? ?? '')
-                                      .toLowerCase()
-                                      .contains(_query),
-                                )
-                                .toList();
+                      final filtered = filterPlanLibrary(
+                        plans,
+                        query: _query,
+                        folder: folder,
+                      );
                       if (filtered.isEmpty) {
                         return _PlanesEmptyState(
                           message: _query.isEmpty
-                              ? 'Sin planes'
+                              ? (folder != null
+                                    ? 'Sin planes en esta carpeta'
+                                    : 'Sin planes')
                               : 'Sin resultados para "$_query"',
                         );
                       }
@@ -3011,6 +3100,15 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                                     '$days día${days == 1 ? '' : 's'}';
                                 return '$kcalStr - $daysStr';
                               }(),
+                              onMore: folders == null
+                                  ? null
+                                  : () => showMoveToPlanFolderSheet(
+                                      context,
+                                      ref,
+                                      kind: PlanFolder.kindMealPlan,
+                                      itemId: asStr(p['id']) ?? '',
+                                      currentFolderId: asStr(p['folder_id']),
+                                    ),
                               onTap: () => Navigator.push(
                                 context,
                                 MaterialPageRoute(
@@ -3092,11 +3190,14 @@ class _PlanRow extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  // Opens the row's actions ("Mover a carpeta"); null hides the menu button.
+  final VoidCallback? onMore;
 
   const _PlanRow({
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.onMore,
   });
 
   @override
@@ -3106,6 +3207,7 @@ class _PlanRow extends StatelessWidget {
       borderRadius: BorderRadius.circular(RedesignRadius.card),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onMore,
         borderRadius: BorderRadius.circular(RedesignRadius.card),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -3144,6 +3246,17 @@ class _PlanRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              if (onMore != null)
+                IconButton(
+                  tooltip: 'Mover a carpeta',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onMore,
+                  icon: const Icon(
+                    Icons.drive_file_move_outline,
+                    color: RedesignColors.primario300,
+                    size: 22,
+                  ),
+                ),
               const Icon(
                 Icons.chevron_right_rounded,
                 color: RedesignColors.primario300,

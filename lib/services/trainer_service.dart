@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/analytics/analytics.dart';
 import '../core/utils/cardio_format.dart';
+import '../core/utils/dropset.dart';
 import 'supabase_service.dart';
 import 'storage_service.dart';
 import 'exercise_import.dart';
@@ -906,7 +907,7 @@ class TrainerService {
     String? restTime,
     int orderIndex = -1,
     String? notes,
-    int? dropsetSet,
+    List<int>? dropsetSets,
     int? dropsetDrops,
   }) async {
     // Parse rest time to seconds
@@ -935,10 +936,7 @@ class TrainerService {
       'order_index': orderIndex,
       'comment': notes, // Schema uses comment, not notes
       // Only sent when set so non-dropset inserts work before the migration.
-      if (dropsetSet != null && dropsetDrops != null) ...{
-        'dropset_set': dropsetSet,
-        'dropset_drops': dropsetDrops,
-      },
+      ...dropsetWriteFields(dropsetSets, dropsetDrops),
     });
   }
 
@@ -1306,10 +1304,10 @@ class TrainerService {
             'superset_group': ex['superset_group'],
             'comment': ex['comment'],
             'weight_target': ex['weight_target'],
-            if (ex['dropset_set'] != null && ex['dropset_drops'] != null) ...{
-              'dropset_set': ex['dropset_set'],
-              'dropset_drops': ex['dropset_drops'],
-            },
+            ...dropsetWriteFields(
+              dropsetOf(Map<String, dynamic>.from(ex))?.sets,
+              dropsetOf(Map<String, dynamic>.from(ex))?.drops,
+            ),
           },
       ]);
     }

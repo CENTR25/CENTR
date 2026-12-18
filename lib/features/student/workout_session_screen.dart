@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../../core/theme/theme_redesign.dart';
 import '../../core/utils/dropset.dart';
+import '../../core/utils/set_notes.dart';
 import '../../core/utils/superset_groups.dart';
 import '../../services/student_service.dart';
 import '../../services/active_workout_service.dart';
@@ -148,6 +149,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   final List<FocusNode> _extraRepsFocus = [FocusNode(), FocusNode()];
   final Map<int, Map<int, double>> _recordedWeights = {}; // ex -> {set -> kg}
   final Map<int, Map<int, int>> _recordedReps = {}; // ex -> {set -> reps}
+  // Optional per-set student notes, same keys as above: ex -> {set -> note}.
+  final Map<int, Map<int, String>> _recordedNotes = {};
 
   // Local draft persistence — survives the OS killing the app mid-workout.
   final WorkoutDraftService _draftService = WorkoutDraftService();
@@ -286,6 +289,12 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       _recordedReps
         ..clear()
         ..addAll(draft.recordedReps);
+      _recordedNotes
+        ..clear()
+        ..addAll({
+          for (final e in draft.recordedNotes.entries)
+            e.key: Map<int, String>.from(e.value),
+        });
       if (draft.visitOrder.length == _orderedExercises.length) {
         _visitOrder = List<int>.from(draft.visitOrder);
       }
@@ -368,6 +377,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       pendingWeight: pendingWeight,
       pendingReps: pendingReps,
       pendingExtra: pendingExtra,
+      recordedNotes: _recordedNotes,
       savedAt: DateTime.now(),
     )));
   }
@@ -712,6 +722,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
         _visitOrder.add(skipped);
         _recordedWeights.remove(skipped);
         _recordedReps.remove(skipped);
+        _recordedNotes.remove(skipped);
       }
       _currentExerciseIndex = _visitOrder[_visitPos];
       _currentSet = 1;
@@ -783,8 +794,47 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       'is_completed': isCompleted,
       'set_logs': setLogsByExerciseId,
       'reps_logs': repsLogsByExerciseId,
+      'set_notes': buildSetNotes(
+        _recordedNotes,
+        (exIdx) => asStr((_orderedExercises[exIdx]['exercises']
+            as Map<String, dynamic>?)?['id']),
+      ),
     });
   }
+
+  /// Edit the optional note of the current series of exercise [exIdx].
+  Future<void> _editSetNote(int exIdx) async {
+    final set = _currentSet;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _SetNoteDialog(
+        setNumber: set,
+        initial: _recordedNotes[exIdx]?[set] ?? '',
+      ),
+    );
+    if (result == null || !mounted) return;
+    final note = cleanSetNote(result);
+    setState(() {
+      if (note == null) {
+        _recordedNotes[exIdx]?.remove(set);
+        if (_recordedNotes[exIdx]?.isEmpty ?? false) {
+          _recordedNotes.remove(exIdx);
+        }
+      } else {
+        _recordedNotes.putIfAbsent(exIdx, () => {})[set] = note;
+      }
+    });
+    _saveDraft();
+  }
+
+  /// Note button for the current series + last time's note as a hint.
+  Widget _setNoteSection(int exIdx, String exerciseId) => _SetNoteRow(
+        key: ValueKey('set-note-$exIdx'),
+        note: _recordedNotes[exIdx]?[_currentSet],
+        previousNote:
+            previousSetNote(_recentSessions, exerciseId, _currentSet),
+        onTap: _isPaused ? null : () => _editSetNote(exIdx),
+      );
 
   void _togglePause() {
     setState(() {
@@ -1072,6 +1122,9 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                       ),
                     ],
 
+                    const SizedBox(height: 12),
+                    _setNoteSection(_currentExerciseIndex, exerciseId),
+
                     if (notes != null && notes.isNotEmpty) ...[
                       const SizedBox(height: 18),
                       _CoachNote(text: notes),
@@ -1323,6 +1376,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                     'Ojo, estás colocando otras repeticiones de las indicadas.',
               ),
             ],
+            const SizedBox(height: 10),
+            _setNoteSection(exIdx, exerciseId),
             if (notes != null && notes.isNotEmpty) ...[
               const SizedBox(height: 12),
               _CoachNote(text: notes),
@@ -2678,6 +2733,32 @@ class _ValueBox extends StatelessWidget {
     this.hint,
   });
 
+  static const double _maxFont = 34;
+  static const double _minFont = 16;
+
+  static TextStyle _style(double size, Color color) => TextStyle(
+        fontFamily: 'Metropolis',
+        color: color,
+        fontSize: size,
+        fontWeight: FontWeight.w700,
+        height: 1.0,
+      );
+
+  /// Largest font (<= 34) at which [text] fits in [maxWidth]. Superset cards
+  /// make the boxes narrow, so a range hint like "10-12" got clipped.
+  static double fitFontSize(String text, double maxWidth) {
+    if (text.isEmpty || maxWidth <= 0) return _maxFont;
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: _style(_maxFont, Colors.white)),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final w = tp.width;
+    tp.dispose();
+    if (w <= maxWidth) return _maxFont;
+    return (_maxFont * maxWidth / w).clamp(_minFont, _maxFont);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -2691,6 +2772,8 @@ class _ValueBox extends StatelessWidget {
         children: [
           Text(
             label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontFamily: 'Metropolis',
               color: RedesignColors.primario300,
@@ -2699,35 +2782,38 @@ class _ValueBox extends StatelessWidget {
           ),
           Expanded(
             child: Center(
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                keyboardType:
-                    TextInputType.numberWithOptions(decimal: !isInteger),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(
-                      isInteger ? RegExp(r'[0-9]') : RegExp(r'[0-9.,]')),
-                ],
-                textAlign: TextAlign.center,
-                cursorColor: RedesignColors.actionPrimary,
-                style: const TextStyle(
-                  fontFamily: 'Metropolis',
-                  color: RedesignColors.primario50,
-                  fontSize: 34,
-                  fontWeight: FontWeight.w700,
-                  height: 1.0,
-                ),
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  border: InputBorder.none,
-                  hintText: hint ?? '0',
-                  hintStyle: const TextStyle(
-                    fontFamily: 'Metropolis',
-                    color: RedesignColors.primario500,
-                    fontSize: 34,
-                    fontWeight: FontWeight.w700,
-                    height: 1.0,
-                  ),
+              child: LayoutBuilder(
+                builder: (context, constraints) =>
+                    ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) {
+                    final shown =
+                        value.text.isNotEmpty ? value.text : (hint ?? '0');
+                    // Leave room for the cursor.
+                    final size =
+                        fitFontSize(shown, constraints.maxWidth - 4);
+                    return TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      keyboardType:
+                          TextInputType.numberWithOptions(decimal: !isInteger),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(isInteger
+                            ? RegExp(r'[0-9]')
+                            : RegExp(r'[0-9.,]')),
+                      ],
+                      textAlign: TextAlign.center,
+                      cursorColor: RedesignColors.actionPrimary,
+                      style: _style(size, RedesignColors.primario50),
+                      decoration: InputDecoration(
+                        isCollapsed: true,
+                        border: InputBorder.none,
+                        hintText: hint ?? '0',
+                        hintMaxLines: 1,
+                        hintStyle: _style(size, RedesignColors.primario500),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -2844,6 +2930,149 @@ class _CoachNote extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Edits one series' note. Owns its controller so it outlives the route's
+/// exit animation.
+class _SetNoteDialog extends StatefulWidget {
+  final int setNumber;
+  final String initial;
+
+  const _SetNoteDialog({required this.setNumber, required this.initial});
+
+  @override
+  State<_SetNoteDialog> createState() => _SetNoteDialogState();
+}
+
+class _SetNoteDialogState extends State<_SetNoteDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: RedesignTheme.theme,
+      child: AlertDialog(
+        backgroundColor: RedesignColors.primario800,
+        title: Text(
+          'Nota · serie ${widget.setNumber}',
+          style: const TextStyle(
+            fontFamily: 'Metropolis',
+            color: RedesignColors.primario50,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: TextField(
+          key: const Key('set-note-field'),
+          controller: _ctrl,
+          autofocus: true,
+          maxLines: 3,
+          minLines: 1,
+          maxLength: kMaxSetNoteLength,
+          textCapitalization: TextCapitalization.sentences,
+          style: const TextStyle(
+            fontFamily: 'Metropolis',
+            color: RedesignColors.primario50,
+            fontSize: 15,
+          ),
+          decoration: const InputDecoration(
+            hintText: 'Ej: me costó la última rep',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            key: const Key('set-note-save'),
+            onPressed: () => Navigator.pop(context, _ctrl.text),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Agregar nota" link for the current series (or the note itself, tap to
+/// edit) plus last time's note for the same series as a subtle hint.
+class _SetNoteRow extends StatelessWidget {
+  final String? note;
+  final String? previousNote;
+  final VoidCallback? onTap;
+
+  const _SetNoteRow({
+    super.key,
+    required this.note,
+    required this.previousNote,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasNote = note != null && note!.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (previousNote != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              'La vez pasada: $previousNote',
+              key: const Key('previous-set-note'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.primario400,
+                fontSize: 13,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+        GestureDetector(
+          key: const Key('set-note-button'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  hasNote ? Icons.sticky_note_2_outlined : Icons.edit_note_rounded,
+                  size: 18,
+                  color: RedesignColors.secundario300,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    hasNote ? note! : 'Agregar nota a esta serie',
+                    style: TextStyle(
+                      fontFamily: 'Metropolis',
+                      color: hasNote
+                          ? RedesignColors.primario200
+                          : RedesignColors.secundario300,
+                      fontSize: 14,
+                      fontWeight: hasNote ? FontWeight.w500 : FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

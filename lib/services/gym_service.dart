@@ -134,10 +134,9 @@ class GymService {
         .from('routines')
         .select('id, title, objective, level, days_per_week, description, '
             'routine_day_titles(day_number, title), '
-            'routine_exercises(id, day_number, order_index, sets, '
-            'reps_target, weight_target, rest_seconds, comment, '
-            'dropset_set, dropset_drops, '
-            'exercises(name, muscle_group))')
+            // routine_exercises(*): small scalar columns only; `*` keeps this
+            // working whether or not dropset_sets is migrated yet.
+            'routine_exercises(*, exercises(name, muscle_group))')
         .eq('id', routineId)
         .maybeSingle();
     return row == null ? null : Map<String, dynamic>.from(row);

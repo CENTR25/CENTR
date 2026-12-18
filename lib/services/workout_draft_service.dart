@@ -28,6 +28,9 @@ class WorkoutDraft {
   /// Superset members after the first: exercise position -> [weight, reps]
   /// text at flush time. Additive; absent in drafts saved before supersets.
   final Map<int, List<String>> pendingExtra;
+  /// Per-set student notes: exercise position -> {set -> note}. Additive;
+  /// absent in drafts saved before set notes existed.
+  final Map<int, Map<int, String>> recordedNotes;
   final DateTime savedAt;
 
   const WorkoutDraft({
@@ -43,6 +46,7 @@ class WorkoutDraft {
     required this.pendingWeight,
     required this.pendingReps,
     this.pendingExtra = const {},
+    this.recordedNotes = const {},
     required this.savedAt,
   });
 
@@ -63,6 +67,9 @@ class WorkoutDraft {
         if (pendingExtra.isNotEmpty)
           'pending_extra':
               pendingExtra.map((k, v) => MapEntry(k.toString(), v)),
+        if (recordedNotes.isNotEmpty)
+          'recorded_notes': recordedNotes.map((k, v) => MapEntry(
+              k.toString(), v.map((k2, v2) => MapEntry(k2.toString(), v2)))),
         'saved_at': savedAt.toIso8601String(),
       };
 
@@ -92,6 +99,13 @@ class WorkoutDraft {
           for (final e in ((j['pending_extra'] as Map?) ?? const {}).entries)
             int.parse(e.key.toString()):
                 [for (final v in (e.value as List)) v.toString()],
+        },
+        recordedNotes: {
+          for (final e in ((j['recorded_notes'] as Map?) ?? const {}).entries)
+            int.parse(e.key.toString()): {
+              for (final n in (e.value as Map).entries)
+                int.parse(n.key.toString()): n.value.toString(),
+            },
         },
         savedAt: DateTime.parse(j['saved_at'] as String),
       );

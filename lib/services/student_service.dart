@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:north_star/core/utils/billing_format.dart' show asStr;
+import 'package:north_star/core/utils/billing_format.dart' show asInt, asStr;
 import 'package:north_star/core/utils/cardio_format.dart';
 import 'package:north_star/core/utils/check_in_schedule.dart';
 import 'package:north_star/services/supabase_service.dart';
@@ -695,6 +695,68 @@ class StudentService {
       }
     }
     return rows;
+  }
+
+  /// Own data for the read-only "Recap del mes", shaped like the trainer's
+  /// getStudentDetails so computeCheckInRecap works unchanged. Only the columns
+  /// the recap reads are selected; check_ins limited to latest + previous.
+  Future<Map<String, dynamic>?> getMyRecapData() async {
+    final userId = currentUserId;
+    if (userId == null) return null;
+
+    final athlete = await _client
+        .from('athletes')
+        .select(
+          'id, created_at, '
+          'athlete_routines(is_active, start_date, routines(days_per_week)), '
+          'workout_sessions(started_at, created_at, is_completed, set_logs), '
+          'body_progress(date, body_weight)',
+        )
+        .eq('user_id', userId)
+        .maybeSingle();
+    if (athlete == null) return null;
+
+    final checkIns = await _client
+        .from('check_ins')
+        .select(
+          'id, created_at, photo_url, photo_urls, reviewed_at, '
+          'trainer_feedback, check_in_photos(photo_url, order_index)',
+        )
+        .eq('user_id', userId)
+        .order('created_at', ascending: false)
+        .limit(2);
+
+    final rows = [
+      for (final raw in checkIns as List) Map<String, dynamic>.from(raw as Map),
+    ];
+    for (final ci in rows) {
+      final photos = ci['check_in_photos'];
+      if (photos is List && photos.isNotEmpty) {
+        final sorted = [for (final p in photos) if (p is Map) p]
+          ..sort((a, b) => (asInt(a['order_index']) ?? 0)
+              .compareTo(asInt(b['order_index']) ?? 0));
+        ci['photo_urls'] = [
+          for (final p in sorted)
+            if (asStr(p['photo_url']) != null) asStr(p['photo_url'])!,
+        ];
+      }
+    }
+    return {...athlete, 'check_ins': rows};
+  }
+
+  /// exercise_id -> name. RLS limits rows to global + own-trainer exercises;
+  /// unreadable ids are simply missing (the recap falls back to "Ejercicio").
+  Future<Map<String, String>> getExerciseNames(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final rows = await _client
+        .from('exercises')
+        .select('id, name')
+        .inFilter('id', ids);
+    return {
+      for (final r in rows as List)
+        if (asStr(r['id']) != null)
+          asStr(r['id'])!: asStr(r['name']) ?? 'Ejercicio',
+    };
   }
 
   /// Get last check-in date for current user

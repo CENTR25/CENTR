@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/theme_redesign.dart';
 import '../../services/student_service.dart';
+import 'student_check_in_recap_screen.dart';
 
 /// Student's own workout history (Entrenar → history button). Read-only: tapping
 /// a session expands it in place to show the recorded series. The athlete cannot
@@ -54,21 +55,33 @@ class StudentWorkoutHistoryScreen extends ConsumerWidget {
           ),
           data: (list) {
             if (list.isEmpty) {
-              return const Center(
-                child: Text(
-                  'Todavía no registraste entrenamientos',
-                  style: TextStyle(
-                    color: RedesignColors.primario400,
-                    fontFamily: 'Metropolis',
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
+                children: const [
+                  StudentRecapCard(),
+                  SizedBox(height: 40),
+                  Center(
+                    child: Text(
+                      'Todavía no registraste entrenamientos',
+                      style: TextStyle(
+                        color: RedesignColors.primario400,
+                        fontFamily: 'Metropolis',
+                      ),
+                    ),
                   ),
-                ),
+                ],
               );
             }
+            // Item 0 is the recap card (collapses to nothing when there is
+            // no recap); sessions follow.
             return ListView.separated(
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 40),
-              itemCount: list.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 16),
-              itemBuilder: (context, i) => _SessionCard(session: list[i]),
+              itemCount: list.length + 1,
+              separatorBuilder: (_, i) =>
+                  SizedBox(height: i == 0 ? 0 : 16),
+              itemBuilder: (context, i) => i == 0
+                  ? const StudentRecapCard()
+                  : _SessionCard(session: list[i - 1]),
             );
           },
         ),

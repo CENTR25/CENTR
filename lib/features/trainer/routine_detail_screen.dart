@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/theme_redesign.dart';
+import '../../../core/utils/routine_days.dart';
 import '../../../core/utils/planning.dart';
 import '../../../core/utils/dropset.dart';
 import '../../../core/utils/superset_groups.dart';
@@ -32,23 +33,6 @@ const _kDayNames = [
   'Sábado',
   'Domingo',
 ];
-
-/// Resolve the specific training weekdays (1=Mon … 7=Sun, sorted) for a routine.
-/// Falls back to the first N consecutive days for legacy routines that only
-/// have a `days_per_week` count and no explicit `week_days`.
-List<int> resolveWeekDays(Map<String, dynamic> routine) {
-  final raw = routine['week_days'];
-  final days = (raw is List ? raw : const [])
-      .map((e) => (e as num).toInt())
-      .where((d) => d >= 1 && d <= 7)
-      .toList();
-  if (days.isNotEmpty) {
-    days.sort();
-    return days;
-  }
-  final count = (routine['days_per_week'] as int?) ?? 3;
-  return [for (var d = 1; d <= count.clamp(1, 7); d++) d];
-}
 
 // ---------------------------------------------------------------------------
 // RoutineDetailScreen

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/theme_redesign.dart';
 import '../../core/utils/billing_format.dart';
+import '../../core/utils/routine_days.dart';
 import '../../core/utils/dropset.dart';
 import '../../services/gym_service.dart';
 import '../admin/widgets/admin_common.dart';
@@ -46,10 +47,16 @@ class GymRoutineViewScreen extends ConsumerWidget {
                   .whereType<Map>())
                 asInt(t['day_number']) ?? 0: (t['title'] ?? '').toString(),
             };
+            // Only the routine's training days (deselected days may still
+            // hold exercises from a copied routine).
+            final trainingDays =
+                resolveWeekDays(Map<String, dynamic>.from(r)).toSet();
             final byDay = <int, List<Map>>{};
             for (final e in ((r['routine_exercises'] as List?) ?? const [])
                 .whereType<Map>()) {
-              byDay.putIfAbsent(asInt(e['day_number']) ?? 1, () => []).add(e);
+              final d = asInt(e['day_number']) ?? 1;
+              if (!trainingDays.contains(d)) continue;
+              byDay.putIfAbsent(d, () => []).add(e);
             }
             for (final l in byDay.values) {
               l.sort((a, b) => (asInt(a['order_index']) ?? 0)

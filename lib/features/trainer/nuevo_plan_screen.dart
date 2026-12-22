@@ -36,7 +36,6 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
 
   // ── State ─────────────────────────────────────────────────────────────────
   final _nameController = TextEditingController();
-  final _calController  = TextEditingController();
   final _daysController = TextEditingController(text: '7');
 
   String? _selectedObjective;
@@ -66,8 +65,6 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
     _slots = mealSlotsOf(p);
     if (p != null) {
       _nameController.text = (p['title'] as String?) ?? '';
-      final kcal = (p['target_calories'] as num?)?.toInt();
-      if (kcal != null) _calController.text = '$kcal';
       _daysController.text = '${planDayCount(p)}';
       _selectedObjective = p['objective'] as String?;
       _noteController.text = (p['note'] as String?) ?? '';
@@ -175,7 +172,6 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
       c.dispose();
     }
     _nameController.dispose();
-    _calController.dispose();
     _daysController.dispose();
     super.dispose();
   }
@@ -236,7 +232,6 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
         );
       }
 
-      final kcal = int.tryParse(_calController.text.trim());
       final days = _daysCount;
       final slots = [
         for (var i = 0; i < _slots.length; i++)
@@ -264,7 +259,9 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
           planId: _edit!['id'] as String,
           title: name,
           objective: _selectedObjective,
-          targetCalories: kcal,
+          // Calories come from each day's meals (Op 1 per slot), not a
+          // fixed plan number: clear any legacy value.
+          targetCalories: null,
           days: days,
           mealSlots: [for (final m in slots) Map<String, String>.from(m)],
           dayLabels: dayLabels,
@@ -281,7 +278,7 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
       final newPlan = await trainerService.createMealPlan(
         title: name,
         objective: _selectedObjective,
-        targetCalories: kcal,
+        targetCalories: null,
         days: days,
         mealTimes: [for (final m in slots) m['key']!],
         mealSlots: [for (final m in slots) Map<String, String>.from(m)],
@@ -518,52 +515,10 @@ class _NuevoPlanScreenState extends ConsumerState<NuevoPlanScreen> {
               ),
               const SizedBox(height: 24),
 
-              // ── Calories + Days row ────────────────────────────────────────
+              // ── Days ────────────────────────────────────────────────────
+              // (No plan-wide kcal: each day's total comes from its meals.)
               Row(
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Calorías x día',
-                          style: RedesignType.label.copyWith(
-                            color: RedesignColors.primario300,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: _calController,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          style: RedesignType.bodySm.copyWith(
-                            color: RedesignColors.primario50,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: '2000',
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 14),
-                            suffixIcon: Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: Align(
-                                widthFactor: 1.0,
-                                alignment: Alignment.centerRight,
-                                child: Text(
-                                  'kcal',
-                                  style: RedesignType.label.copyWith(
-                                    color: RedesignColors.primario400,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   SizedBox(
                     width: 90,
                     child: Column(

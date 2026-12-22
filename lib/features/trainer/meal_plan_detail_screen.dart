@@ -539,7 +539,6 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
           title: planAsync.when(
             data: (plan) {
               final title = (plan?['title'] as String?) ?? widget.planName;
-              final kcal = plan?['target_calories'] as int?;
               final prefix = widget.studentName != null
                   ? 'Plan de ${widget.studentName}'
                   : null;
@@ -555,15 +554,6 @@ class _MealPlanDetailScreenState extends ConsumerState<MealPlanDetailScreen> {
                       fontFamily: 'Metropolis',
                     ),
                   ),
-                  if (kcal != null)
-                    Text(
-                      '$kcal kcal',
-                      style: const TextStyle(
-                        color: RedesignColors.primario300,
-                        fontSize: 12,
-                        fontFamily: 'Metropolis',
-                      ),
-                    ),
                 ],
               );
             },
@@ -883,7 +873,6 @@ class _DayContent extends StatelessWidget {
           ] else ...[
             _DayTotalCard(
               totals: dayTotals(groupedByTime),
-              targetKcal: (plan['target_calories'] as num?)?.round(),
             ),
             const SizedBox(height: 16),
             for (final slot in slots) ...[
@@ -911,9 +900,8 @@ class _DayContent extends StatelessWidget {
 
 class _DayTotalCard extends StatelessWidget {
   final MacroTotals totals;
-  final int? targetKcal;
 
-  const _DayTotalCard({required this.totals, this.targetKcal});
+  const _DayTotalCard({required this.totals});
 
   @override
   Widget build(BuildContext context) {
@@ -960,10 +948,7 @@ class _DayTotalCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              stat(
-                targetKcal != null ? 'de $targetKcal kcal' : 'kcal',
-                '${totals.kcal}',
-              ),
+              stat('kcal', '${totals.kcal}'),
               stat('Proteínas', '${fmtGrams(totals.p)} g'),
               stat('Carbos', '${fmtGrams(totals.c)} g'),
               stat('Grasas', '${fmtGrams(totals.f)} g'),

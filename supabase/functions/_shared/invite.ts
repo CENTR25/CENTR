@@ -5,6 +5,10 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 export const FIRST_LOGIN_BASE_URL = Deno.env.get("FIRST_LOGIN_BASE_URL") ??
   "https://prgs.app/first-login";
 
+// White "prgs" wordmark for email headers (PNG: Gmail/Outlook don't render
+// SVG), served by the web build from assets/images/prgs_logo.png.
+export const EMAIL_LOGO_URL = "https://prgs.app/assets/assets/images/prgs_logo.png";
+
 const esc = (v: string) =>
   v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -42,7 +46,7 @@ export function invitationHtml(
   return `<!doctype html><html lang="es"><body style="margin:0;padding:24px;background:#F3F6FA;font-family:Arial,Helvetica,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
 <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:20px;overflow:hidden">
-<tr><td style="background:#0B1F3A;padding:24px 28px"><span style="color:#2DD4BF;font-size:24px;font-weight:700;letter-spacing:1px">PRGS</span></td></tr>
+<tr><td style="background:#0B1F3A;padding:22px 28px"><img src="${EMAIL_LOGO_URL}" width="92" height="48" alt="PRGS" style="display:block;border:0;outline:none;text-decoration:none;height:48px;width:92px"></td></tr>
 <tr><td style="padding:28px">
 <h1 style="margin:0 0 12px;font-size:22px;color:#0B1F3A">¡Hola ${esc(name)}!</h1>
 <p style="margin:0 0 20px;color:#475569;font-size:15px;line-height:1.5">Te invitamos a PRGS ${esc(roleLine(role))}. Activá tu cuenta y elegí tu contraseña desde el siguiente botón.</p>

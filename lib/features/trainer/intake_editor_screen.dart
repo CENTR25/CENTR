@@ -507,7 +507,7 @@ class _TrainerSectionCardState extends State<_TrainerSectionCard> {
                   ),
                   const SizedBox(height: 14),
                   ...List.generate(widget.section.fields.length, (fi) {
-                    return _TrainerFieldTile(
+                    return TrainerFieldTile(
                       field: widget.section.fields[fi],
                       onRemove: () => widget.onRemoveField(fi),
                       onChanged: (f) => widget.onFieldChanged(fi, f),
@@ -538,22 +538,28 @@ class _TrainerSectionCardState extends State<_TrainerSectionCard> {
 // avoid import coupling between feature directories)
 // ---------------------------------------------------------------------------
 
-class _TrainerFieldTile extends StatefulWidget {
+/// Public so the lead-form editor (trainer_leads_screen.dart) reuses it.
+class TrainerFieldTile extends StatefulWidget {
   final IntakeFieldDto field;
   final VoidCallback onRemove;
   final ValueChanged<IntakeFieldDto> onChanged;
 
-  const _TrainerFieldTile({
+  /// False on forms that can't record audio (the public lead form).
+  final bool allowAudioToggle;
+
+  const TrainerFieldTile({
+    super.key,
     required this.field,
     required this.onRemove,
     required this.onChanged,
+    this.allowAudioToggle = true,
   });
 
   @override
-  State<_TrainerFieldTile> createState() => _TrainerFieldTileState();
+  State<TrainerFieldTile> createState() => TrainerFieldTileState();
 }
 
-class _TrainerFieldTileState extends State<_TrainerFieldTile> {
+class TrainerFieldTileState extends State<TrainerFieldTile> {
   bool _expanded = false;
   late final TextEditingController _labelCtrl;
   late final TextEditingController _keyCtrl;
@@ -722,7 +728,8 @@ class _TrainerFieldTileState extends State<_TrainerFieldTile> {
                     onChanged: (v) =>
                         widget.onChanged(widget.field.copyWith(required: v)),
                   ),
-                  if (widget.field.type == IntakeFieldTypeDtoEnum.longText) ...[
+                  if (widget.allowAudioToggle &&
+                      widget.field.type == IntakeFieldTypeDtoEnum.longText) ...[
                     const SizedBox(height: 8),
                     _ToggleRow(
                       label: 'Permite nota de voz',

@@ -132,7 +132,8 @@ class GymService {
   Future<Map<String, dynamic>?> getRoutine(String routineId) async {
     final row = await _client
         .from('routines')
-        .select('id, title, objective, level, days_per_week, description, '
+        .select('id, title, objective, level, days_per_week, week_days, '
+            'description, '
             'routine_day_titles(day_number, title), '
             'routine_exercises(id, day_number, order_index, sets, '
             'reps_target, weight_target, rest_seconds, comment, '

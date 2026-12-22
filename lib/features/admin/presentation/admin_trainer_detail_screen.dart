@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_redesign.dart';
+import '../../../core/utils/billing_format.dart';
 import '../../../services/admin_service.dart';
 import '../../../services/supabase_service.dart';
 import '../../shared/redesign_toast.dart';
@@ -369,7 +370,9 @@ class AdminTrainerDetailScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Renueva el $renueva',
+            isNoExpiry(asDate(sub['ends_at']))
+                ? 'Sin vencimiento'
+                : 'Renueva el $renueva',
             style:
                 RedesignType.label.copyWith(color: RedesignColors.primario300),
           ),

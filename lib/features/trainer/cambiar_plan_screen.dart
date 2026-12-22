@@ -259,7 +259,6 @@ class _CambiarPlanScreenState extends ConsumerState<CambiarPlanScreen> {
                       final plan = filtered[index];
                       final id = plan['id'] as String;
                       final title = (plan['title'] as String?) ?? 'Plan';
-                      final kcal = plan['target_calories'] as int?;
                       final days = _daysCount(plan);
                       final selected = _selectedPlanId == id;
 
@@ -307,7 +306,7 @@ class _CambiarPlanScreenState extends ConsumerState<CambiarPlanScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${kcal != null ? '$kcal kcal · ' : ''}$days ${days == 1 ? 'día' : 'días'}',
+                                      '$days ${days == 1 ? 'día' : 'días'}',
                                       style: RedesignType.label.copyWith(
                                           color:
                                               RedesignColors.primario300),

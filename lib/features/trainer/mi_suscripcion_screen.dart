@@ -227,7 +227,9 @@ class _MiSuscripcionScreenState extends ConsumerState<MiSuscripcionScreen> {
         lines.add(
             'Esperando confirmación del pago. Si ya pagaste, puede tardar unos minutos.');
       case BillingStatus.manual:
-        lines.add('Vigente hasta: ${formatBillingDate(sub.endsAt)}');
+        lines.add(isNoExpiry(sub.endsAt)
+            ? 'Sin vencimiento'
+            : 'Vigente hasta: ${formatBillingDate(sub.endsAt)}');
     }
 
     return Column(

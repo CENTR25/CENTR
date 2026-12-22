@@ -26,6 +26,10 @@ DateTime? asDate(Object? v) {
   return DateTime.tryParse(s)?.toLocal();
 }
 
+/// Open-ended manual / free plans store ends_at = 2099-12-31 (see
+/// add_manual_plan_no_expiry.sql and trainer-signup FREE_UNTIL).
+bool isNoExpiry(DateTime? d) => d != null && d.year >= 2099;
+
 /// 40000 -> "40.000" (dot thousands separator, no decimals unless needed).
 String formatArs(num value) {
   final negative = value < 0;

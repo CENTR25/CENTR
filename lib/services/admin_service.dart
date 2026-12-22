@@ -417,12 +417,14 @@ class AdminService {
     required String trainerId,
     required String planId,
     DateTime? startsAt,
+    bool noExpiry = false,
   }) async {
     try {
       await _client.rpc('admin_change_trainer_plan', params: {
         'p_trainer_id': trainerId,
         'p_plan_id': planId,
         'p_starts_at': (startsAt ?? DateTime.now()).toUtc().toIso8601String(),
+        'p_no_expiry': noExpiry,
       });
     } on PostgrestException catch (e) {
       if (e.message.contains('mp_subscription_active')) {

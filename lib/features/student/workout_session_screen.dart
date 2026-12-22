@@ -828,13 +828,50 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   }
 
   /// Note button for the current series + last time's note as a hint.
-  Widget _setNoteSection(int exIdx, String exerciseId) => _SetNoteRow(
+  /// With [showButton] false the add button lives in the "Registra tu
+  /// serie" header ([_setNoteLink]); this then only shows the saved note
+  /// (tap to edit) and last time's hint.
+  Widget _setNoteSection(int exIdx, String exerciseId,
+          {bool showButton = true}) =>
+      _SetNoteRow(
         key: ValueKey('set-note-$exIdx'),
         note: _recordedNotes[exIdx]?[_currentSet],
         previousNote:
             previousSetNote(_recentSessions, exerciseId, _currentSet),
         onTap: _isPaused ? null : () => _editSetNote(exIdx),
+        showButton: showButton,
       );
+
+  /// Compact "Agregar nota" link shown next to the "Registra tu serie" title.
+  Widget _setNoteLink(int exIdx) {
+    final note = _recordedNotes[exIdx]?[_currentSet];
+    final hasNote = note != null && note.isNotEmpty;
+    return GestureDetector(
+      key: const Key('set-note-button'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _isPaused ? null : () => _editSetNote(exIdx),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.edit_note_rounded,
+                size: 18, color: RedesignColors.secundario300),
+            const SizedBox(width: 6),
+            Text(
+              hasNote ? 'Editar nota' : 'Agregar nota',
+              style: const TextStyle(
+                fontFamily: 'Metropolis',
+                color: RedesignColors.secundario300,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   void _togglePause() {
     setState(() {
@@ -1073,14 +1110,21 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                     ),
                     const SizedBox(height: 24),
 
-                    const Text(
-                      'Registra tu serie',
-                      style: TextStyle(
-                        fontFamily: 'Metropolis',
-                        color: RedesignColors.primario50,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Registra tu serie',
+                            style: TextStyle(
+                              fontFamily: 'Metropolis',
+                              color: RedesignColors.primario50,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        _setNoteLink(_currentExerciseIndex),
+                      ],
                     ),
                     const SizedBox(height: 14),
                     if (dropsetOf(exercise) case final ds?)
@@ -1122,8 +1166,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                       ),
                     ],
 
-                    const SizedBox(height: 12),
-                    _setNoteSection(_currentExerciseIndex, exerciseId),
+                    _setNoteSection(_currentExerciseIndex, exerciseId,
+                        showButton: false),
 
                     if (notes != null && notes.isNotEmpty) ...[
                       const SizedBox(height: 18),
@@ -3011,17 +3055,25 @@ class _SetNoteRow extends StatelessWidget {
   final String? previousNote;
   final VoidCallback? onTap;
 
+  /// False when the add button is rendered in the section header: only the
+  /// saved note (tap to edit) and last time's hint are shown, with top gap.
+  final bool showButton;
+
   const _SetNoteRow({
     super.key,
     required this.note,
     required this.previousNote,
     required this.onTap,
+    this.showButton = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final hasNote = note != null && note!.isNotEmpty;
-    return Column(
+    if (!showButton && !hasNote && previousNote == null) {
+      return const SizedBox.shrink();
+    }
+    final column = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (previousNote != null)
@@ -3040,40 +3092,44 @@ class _SetNoteRow extends StatelessWidget {
               ),
             ),
           ),
-        GestureDetector(
-          key: const Key('set-note-button'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  hasNote ? Icons.sticky_note_2_outlined : Icons.edit_note_rounded,
-                  size: 18,
-                  color: RedesignColors.secundario300,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    hasNote ? note! : 'Agregar nota a esta serie',
-                    style: TextStyle(
-                      fontFamily: 'Metropolis',
-                      color: hasNote
-                          ? RedesignColors.primario200
-                          : RedesignColors.secundario300,
-                      fontSize: 14,
-                      fontWeight: hasNote ? FontWeight.w500 : FontWeight.w600,
+        if (showButton || hasNote)
+          GestureDetector(
+            key: showButton ? const Key('set-note-button') : null,
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    hasNote ? Icons.sticky_note_2_outlined : Icons.edit_note_rounded,
+                    size: 18,
+                    color: RedesignColors.secundario300,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      hasNote ? note! : 'Agregar nota a esta serie',
+                      style: TextStyle(
+                        fontFamily: 'Metropolis',
+                        color: hasNote
+                            ? RedesignColors.primario200
+                            : RedesignColors.secundario300,
+                        fontSize: 14,
+                        fontWeight: hasNote ? FontWeight.w500 : FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
+    return showButton
+        ? column
+        : Padding(padding: const EdgeInsets.only(top: 12), child: column);
   }
 }
 

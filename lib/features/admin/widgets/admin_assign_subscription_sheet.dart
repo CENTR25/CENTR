@@ -28,6 +28,8 @@ class _AdminAssignSubscriptionSheetState
     extends ConsumerState<AdminAssignSubscriptionSheet> {
   String? _selectedPlanId;
   DateTime _startDate = DateTime.now();
+  // Manual plans default to open-ended so invited trainers don't lapse.
+  bool _noExpiry = true;
   bool _loading = false;
 
   Future<void> _pickDate() async {
@@ -58,6 +60,7 @@ class _AdminAssignSubscriptionSheetState
             trainerId: widget.trainerId,
             planId: planId,
             startsAt: _startDate,
+            noExpiry: _noExpiry,
           );
       ref.invalidate(adminTrainersProvider);
       ref.invalidate(adminTrainerDetailProvider(widget.trainerId));
@@ -155,7 +158,25 @@ class _AdminAssignSubscriptionSheetState
             ],
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Sin vencimiento',
+                style: RedesignType.bodySm
+                    .copyWith(color: RedesignColors.primario300),
+              ),
+            ),
+            Switch(
+              key: const Key('assign-no-expiry'),
+              value: _noExpiry,
+              activeThumbColor: RedesignColors.actionPrimary,
+              onChanged: (v) => setState(() => _noExpiry = v),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
           child: ElevatedButton(

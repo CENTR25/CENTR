@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme_redesign.dart';
+import '../../../core/utils/billing_format.dart';
 import '../../../services/admin_service.dart';
 import '../../shared/redesign_toast.dart';
 import '../widgets/admin_common.dart';
@@ -376,7 +377,9 @@ class _TrainerOnPlanRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '$alumnos alumnos · renueva $renueva',
+                    isNoExpiry(asDate(trainer['ends_at']))
+                        ? '$alumnos alumnos · sin vencimiento'
+                        : '$alumnos alumnos · renueva $renueva',
                     style: RedesignType.label
                         .copyWith(color: RedesignColors.primario300),
                   ),

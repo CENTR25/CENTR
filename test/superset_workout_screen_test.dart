@@ -410,7 +410,9 @@ void main() {
       final fake = await pumpScreen(tester, [
         _ex('a', 0, 'Press banca', sets: 1),
       ]);
-      await tester.tap(find.text('Agregar nota a esta serie'));
+      // Single exercise: the button sits in the "Registra tu serie" header.
+      expect(find.text('Agregar nota'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('set-note-button')));
       await tester.pumpAndSettle();
       await tester.enterText(
           find.byKey(const Key('set-note-field')), '  Me costó  ');

@@ -1,0 +1,2 @@
+[functions.lead-form]
+verify_jwt = false

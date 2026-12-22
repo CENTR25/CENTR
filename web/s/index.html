@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Solicitud · PRGS</title>
+  <meta name="description" content="Dejá tus datos y tu entrenador se va a contactar con vos.">
+  <meta name="theme-color" content="#001934">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.png">
+  <meta property="og:title" content="Solicitá más información · PRGS">
+  <meta property="og:image" content="https://prgs.app/og-image.png">
+  <style>
+    @font-face { font-family: Metropolis; font-weight: 400; src: url('/assets/assets/fonts/Metropolis-Regular.ttf'); font-display: swap; }
+    @font-face { font-family: Metropolis; font-weight: 500; src: url('/assets/assets/fonts/Metropolis-Medium.ttf'); font-display: swap; }
+    @font-face { font-family: Metropolis; font-weight: 600 800; src: url('/assets/assets/fonts/Metropolis-SemiBold.ttf'); font-display: swap; }
+    :root {
+      --bg: #001934; --surface: rgba(49, 54, 57, .5); --line: rgba(255, 255, 255, .08);
+      --text: #FFFFFF; --muted: #D1D1D1; --hint: rgba(209, 209, 209, .7);
+      --teal: #4DD8BB; --teal-strong: #01D2B2; --on-teal: #001934; --danger: #F87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { background: var(--bg); color: var(--text); }
+    body {
+      font-family: Metropolis, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+      min-height: 100dvh; -webkit-font-smoothing: antialiased;
+    }
+    main { max-width: 480px; margin: 0 auto; padding: 28px 16px calc(32px + env(safe-area-inset-bottom)); }
+    .brand { display: flex; align-items: center; gap: 8px; color: var(--teal); font-weight: 800; letter-spacing: 1px; font-size: 18px; margin-bottom: 28px; }
+    .coach { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+    .avatar { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--teal); background: #1E2A36; display: grid; place-items: center; color: var(--teal); font-weight: 700; font-size: 20px; overflow: hidden; flex: none; }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .coach small { display: block; color: var(--hint); font-size: 12px; }
+    .coach strong { font-size: 16px; font-weight: 600; }
+    h1 { font-size: 24px; font-weight: 700; line-height: 1.2; margin-bottom: 8px; }
+    .desc { color: var(--muted); font-size: 14px; line-height: 1.45; margin-bottom: 26px; white-space: pre-line; }
+    .field { margin-bottom: 22px; }
+    .label { font-size: 14px; font-weight: 600; line-height: 1.35; margin-bottom: 10px; display: block; }
+    .req { color: var(--teal); }
+    .helper { font-size: 12px; color: var(--hint); margin: -6px 0 10px; line-height: 1.35; }
+    input[type=text], input[type=email], input[type=tel], input[type=number], textarea {
+      width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+      padding: 14px 16px; color: var(--text); font: inherit; font-size: 16px; outline: none;
+    }
+    textarea { min-height: 96px; resize: vertical; }
+    input::placeholder, textarea::placeholder { color: rgba(209, 209, 209, .4); }
+    input:focus, textarea:focus { border-color: var(--teal-strong); }
+    .choice { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none; }
+    .choice input { accent-color: var(--teal); width: 20px; height: 20px; flex: none; }
+    .choice.on { border-color: var(--teal); background: rgba(77, 216, 187, .15); color: var(--text); font-weight: 600; }
+    .other { margin: -2px 0 10px; }
+    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    button { width: 100%; border: 0; border-radius: 30px; background: var(--teal); color: var(--on-teal); font: inherit; font-weight: 700; font-size: 16px; padding: 17px; cursor: pointer; margin-top: 6px; }
+    button:disabled { opacity: .6; cursor: default; }
+    .error { color: var(--danger); font-size: 13px; margin: 4px 0 12px; min-height: 1em; }
+    .state { text-align: center; padding: 60px 8px; }
+    .state .icon { width: 72px; height: 72px; border-radius: 50%; background: rgba(77, 216, 187, .15); display: grid; place-items: center; margin: 0 auto 20px; }
+    .state h2 { font-size: 22px; margin-bottom: 8px; }
+    .state p { color: var(--muted); font-size: 14px; line-height: 1.45; }
+    .foot { text-align: center; color: var(--hint); font-size: 12px; margin-top: 28px; }
+    .foot a { color: var(--teal); text-decoration: none; }
+    .spinner { width: 28px; height: 28px; border: 3px solid rgba(77, 216, 187, .25); border-top-color: var(--teal); border-radius: 50%; animation: spin 1s linear infinite; margin: 80px auto; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <main id="app">
+    <div class="brand">PRGS</div>
+    <div class="spinner" aria-label="Cargando"></div>
+  </main>
+  <script>
+    (function () {
+      var FN = 'https://wtvjpxvcarclkxstmefr.supabase.co/functions/v1/lead-form';
+      var app = document.getElementById('app');
+      var parts = location.pathname.split('/').filter(Boolean);
+      var slug = (parts[0] === 's' && parts[1]) ? decodeURIComponent(parts[1]) :
+        (new URLSearchParams(location.search).get('slug') || '');
+      slug = slug.trim().toLowerCase();
+
+      function el(tag, attrs, children) {
+        var n = document.createElement(tag);
+        if (attrs) for (var k in attrs) {
+          if (k === 'text') n.textContent = attrs[k];
+          else if (k === 'class') n.className = attrs[k];
+          else n.setAttribute(k, attrs[k]);
+        }
+        (children || []).forEach(function (c) { if (c) n.appendChild(c); });
+        return n;
+      }
+      function call(body) {
+        return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); });
+      }
+      function brand() { return el('div', { class: 'brand', text: 'PRGS' }); }
+      function foot() {
+        var a = el('a', { href: 'https://prgs.app', text: 'PRGS' });
+        var p = el('p', { class: 'foot' }); p.append('Formulario creado con ', a); return p;
+      }
+      function state(title, msg, ok) {
+        var icon = el('div', { class: 'icon' });
+        icon.innerHTML = ok
+          ? '<svg width="34" height="34" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" fill="#4DD8BB"/></svg>'
+          : '<svg width="34" height="34" viewBox="0 0 24 24"><path d="M11 15h2v2h-2zm0-8h2v6h-2zm1-5C6.47 2 2 6.5 2 12a10 10 0 1 0 10-10zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z" fill="#4DD8BB"/></svg>';
+        app.replaceChildren(brand(), el('div', { class: 'state' }, [icon, el('h2', { text: title }), el('p', { text: msg })]), foot());
+      }
+
+      function render(form) {
+        var nodes = [brand()];
+        var t = form.trainer || {};
+        if (t.name) {
+          var av = el('div', { class: 'avatar' });
+          if (t.photo && /^https:\/\//.test(t.photo)) av.appendChild(el('img', { src: t.photo, alt: '' }));
+          else av.textContent = t.name.trim().charAt(0).toUpperCase();
+          nodes.push(el('div', { class: 'coach' }, [av, el('div', {}, [el('small', { text: 'Entrenador/a' }), el('strong', { text: t.name })])]));
+        }
+        nodes.push(el('h1', { text: form.title || 'Solicitá más información' }));
+        if (form.description) nodes.push(el('p', { class: 'desc', text: form.description }));
+
+        var f = el('form', { novalidate: '' });
+        var getters = {};
+        (form.fields || []).forEach(function (fd, i) {
+          var id = 'f' + i;
+          var wrap = el('div', { class: 'field' });
+          var lab = el('label', { class: 'label', for: id, text: fd.label });
+          if (fd.required) lab.appendChild(el('span', { class: 'req', text: ' *' }));
+          wrap.appendChild(lab);
+          if (fd.helper) wrap.appendChild(el('p', { class: 'helper', text: fd.helper }));
+
+          if (fd.type === 'singleChoice' || fd.type === 'multiChoice') {
+            var multi = fd.type === 'multiChoice';
+            var opts = (fd.options || []).slice();
+            if (fd.allow_other) opts.push('Otro');
+            var otherInput = el('input', { type: 'text', class: 'other', placeholder: 'Contanos cuál', maxlength: '200' });
+            otherInput.style.display = 'none';
+            var inputs = [];
+            opts.forEach(function (o) {
+              var inp = el('input', { type: multi ? 'checkbox' : 'radio', name: id, value: o });
+              var row = el('label', { class: 'choice' }, [inp, el('span', { text: o })]);
+              inp.addEventListener('change', function () {
+                inputs.forEach(function (x) { x.parentNode.classList.toggle('on', x.checked); });
+                var otherOn = inputs.some(function (x) { return x.value === 'Otro' && x.checked; });
+                otherInput.style.display = otherOn ? 'block' : 'none';
+              });
+              inputs.push(inp);
+              wrap.appendChild(row);
+            });
+            if (fd.allow_other) wrap.appendChild(otherInput);
+            getters[fd.key] = function () {
+              var vals = inputs.filter(function (x) { return x.checked; }).map(function (x) {
+                return x.value === 'Otro' && fd.allow_other ? otherInput.value.trim() : x.value;
+              }).filter(Boolean);
+              return multi ? vals : (vals[0] || '');
+            };
+          } else {
+            var key = (fd.key || '').toLowerCase();
+            var type = fd.type === 'number' ? 'number'
+              : /mail/.test(key) ? 'email'
+              : /(phone|celular|whatsapp|telefono)/.test(key) ? 'tel' : 'text';
+            var inp2 = fd.type === 'longText'
+              ? el('textarea', { id: id, maxlength: '2000' })
+              : el('input', { id: id, type: type, maxlength: type === 'number' ? '30' : '300', inputmode: type === 'number' ? 'decimal' : null });
+            if (inp2.getAttribute('inputmode') === 'null') inp2.removeAttribute('inputmode');
+            if (fd.placeholder) inp2.setAttribute('placeholder', fd.placeholder);
+            if (type === 'email') inp2.setAttribute('autocomplete', 'email');
+            if (type === 'tel') inp2.setAttribute('autocomplete', 'tel');
+            if (key === 'full_name') inp2.setAttribute('autocomplete', 'name');
+            wrap.appendChild(inp2);
+            getters[fd.key] = function () { return inp2.value.trim(); };
+          }
+          f.appendChild(wrap);
+        });
+
+        var hp = el('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true' });
+        f.appendChild(el('div', { class: 'hp' }, [hp]));
+        var err = el('p', { class: 'error', role: 'alert' });
+        var btn = el('button', { type: 'submit', text: 'Enviar' });
+        f.appendChild(err); f.appendChild(btn);
+
+        f.addEventListener('submit', function (e) {
+          e.preventDefault();
+          err.textContent = '';
+          var responses = {};
+          for (var i = 0; i < (form.fields || []).length; i++) {
+            var fd = form.fields[i];
+            var v = getters[fd.key]();
+            var empty = Array.isArray(v) ? v.length === 0 : v === '';
+            if (fd.required && empty) { err.textContent = 'Completá "' + fd.label + '"'; return; }
+            if (!empty) responses[fd.key] = v;
+          }
+          btn.disabled = true; btn.textContent = 'Enviando…';
+          call({ action: 'submit', slug: slug, responses: responses, website: hp.value })
+            .then(function (r) {
+              if (r.ok) {
+                state('¡Listo, ya está enviado!', (t.name ? t.name : 'Tu entrenador/a') + ' va a recibir tus datos y se va a contactar con vos pronto.', true);
+                window.scrollTo(0, 0);
+              } else {
+                err.textContent = (r.j && r.j.error) || 'No pudimos enviar tu solicitud, probá de nuevo.';
+                btn.disabled = false; btn.textContent = 'Enviar';
+              }
+            })
+            .catch(function () {
+              err.textContent = 'Sin conexión. Probá de nuevo.';
+              btn.disabled = false; btn.textContent = 'Enviar';
+            });
+        });
+
+        nodes.push(f, foot());
+        app.replaceChildren.apply(app, nodes);
+        if (form.title) document.title = form.title + ' · PRGS';
+      }
+
+      if (!slug) { state('Formulario no disponible', 'Revisá el link que te pasaron.', false); return; }
+      call({ action: 'get', slug: slug })
+        .then(function (r) {
+          if (r.ok && r.j.form) render(r.j.form);
+          else state('Formulario no disponible', 'Este formulario no existe o está pausado. Revisá el link que te pasaron.', false);
+        })
+        .catch(function () { state('Sin conexión', 'No pudimos cargar el formulario. Probá de nuevo.', false); });
+    })();
+  </script>
+</body>
+</html>

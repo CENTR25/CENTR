@@ -473,3 +473,18 @@ Alan's "Noviembre observaciones" (14 items). Shipped all non-MP, non-design-bloc
 - The recap covers the period between the previous and the latest check-in (computed client-side in `lib/core/utils/check_in_recap.dart`).
 
 **Consequences:** Any future client-writable `check_ins` column needs an explicit column grant.
+
+## 2026-12-22 — Trainer lead form ("Formulario de solicitud") via a public Edge Function
+
+**Status:** Accepted
+
+**Context:** Coaches (Alan first) link a Google Form in their Instagram bio so prospects can leave their details. Alan wants that inside PRGS: each trainer builds their own form, and leads arrive in the app with a notification.
+
+**Decision:**
+- One `lead_forms` row per trainer (slug, title, description, `fields` jsonb in the same shape as intake form DTOs, `is_active`). Submissions go to `leads` (raw `responses`, plus `name/email/phone/instagram` copied out of the responses and a triage `status`).
+- The public page is a static HTML file (`web/s/index.html`, served at `prgs.app/s/<slug>` by a `_redirects` rule), not a Flutter route. It loads instantly in Instagram's in-app browser.
+- anon never touches the tables. The public Edge Function `lead-form` (verify_jwt off) serves `get` and `submit` with the service role. It validates against the stored schema, drops unknown keys, caps lengths, uses a honeypot, and rate-limits by hashed IP (5/h) and per form (200/day) through `lead_submit_attempts`. On each new lead it writes a `new_lead` notification and emails the trainer through Resend.
+- Trainers manage their own form under RLS (`private.my_trainer_id()`). On `leads` they can only read, delete, and update `status` (column grant). There is no client INSERT. Profes de sala (gym trainers) don't see the feature.
+- "Invitar como alumno" reuses the trainer's existing signup link, sent by WhatsApp or email.
+
+**Consequences:** Lead field keys are the contract with past leads, so the editor never lets a trainer edit them. A new public field type has to be supported in three places: the page, `_shared/lead.ts`, and the editor. Deploy the function with `deno bundle` + MCP (the CLI gets 403 on this project).

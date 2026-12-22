@@ -29,6 +29,8 @@ import 'trainer_agenda_screen.dart';
 import 'trainer_plannings_screen.dart';
 import 'required_reading_editor_screen.dart';
 import 'intake_editor_screen.dart';
+import 'trainer_leads_screen.dart';
+import '../../services/lead_service.dart';
 import 'mi_suscripcion_screen.dart';
 import 'elegir_plan_screen.dart';
 import 'student_limit_dialog.dart';
@@ -345,6 +347,25 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                     ),
                   ],
                 ),
+                // Solicitudes: the trainer's public request form + inbox.
+                // Profes de sala get their students from the gym, not leads.
+                if (!isGymTrainer) ...[
+                  const SizedBox(height: 12),
+                  _SecondaryActionButton(
+                    icon: Icons.assignment_ind_outlined,
+                    label: switch (ref.watch(newLeadsCountProvider).valueOrNull ?? 0) {
+                      0 => 'Solicitudes',
+                      1 => 'Solicitudes · 1 nueva',
+                      final n => 'Solicitudes · $n nuevas',
+                    },
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const TrainerLeadsScreen(),
+                      ),
+                    ).then((_) => ref.invalidate(myLeadsProvider)),
+                  ),
+                ],
                 // Planificaciones is still in development: only allow-listed
                 // trainers (app_settings.plannings_allowed_emails) see it.
                 if (ref.watch(canSeePlanningsProvider).valueOrNull ?? false) ...[
@@ -3884,6 +3905,18 @@ class _ProfileView extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (ref.watch(myTrainerGymProvider).valueOrNull == null)
+                  _ProfileMenuRow(
+                    icon: Icons.assignment_ind_outlined,
+                    title: 'Formulario de solicitud',
+                    subtitle: 'Tu link para Instagram y las solicitudes',
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const TrainerLeadsScreen(initialTab: 1),
+                      ),
+                    ),
+                  ),
                 _ProfileMenuRow(
                   icon: Icons.account_balance_wallet_outlined,
                   title: 'Finanzas',

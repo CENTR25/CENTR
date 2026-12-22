@@ -205,7 +205,6 @@ class _WithPlan extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = (plan['title'] as String?) ?? 'Plan';
-    final kcal = plan['target_calories'] as int?;
     final imageUrl = plan['image_url'] as String?;
 
     return Column(
@@ -254,7 +253,7 @@ class _WithPlan extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${kcal != null ? '$kcal kcal · ' : ''}$daysCount ${daysCount == 1 ? 'día' : 'días'}',
+                      '$daysCount ${daysCount == 1 ? 'día' : 'días'}',
                       style: RedesignType.label
                           .copyWith(color: RedesignColors.primario300),
                     ),

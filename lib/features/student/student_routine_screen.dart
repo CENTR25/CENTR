@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/routine_days.dart';
 import '../../core/utils/dropset.dart';
 import '../../core/utils/superset_groups.dart';
 import '../../services/active_workout_service.dart';
@@ -261,10 +262,15 @@ class _StudentRoutineScreenState extends ConsumerState<StudentRoutineScreen> {
   }
 
   Widget _buildBody(Map<String, dynamic>? routine) {
+    // Days the trainer deselected are rest days, even if a copied routine
+    // still holds exercises on them (same rule as the trainer editor).
+    final trainingDays =
+        routine == null ? const <int>{} : resolveWeekDays(routine).toSet();
     final exercises = (routine?['routine_exercises'] as List?) ?? const [];
     final dayExercises =
         exercises
             .where((e) => (e['day_number'] as num?)?.toInt() == _selectedDay)
+            .where((_) => trainingDays.contains(_selectedDay))
             .toList()
           ..sort(
             (a, b) => ((a['order_index'] as num?)?.toInt() ?? 0).compareTo(
@@ -282,7 +288,10 @@ class _StudentRoutineScreenState extends ConsumerState<StudentRoutineScreen> {
     for (final t in (routine?['routine_day_titles'] as List?) ?? const []) {
       final dn = (t['day_number'] as num?)?.toInt();
       final title = (t['title'] as String?)?.trim();
-      if (dn != null && title != null && title.isNotEmpty) {
+      if (dn != null &&
+          trainingDays.contains(dn) &&
+          title != null &&
+          title.isNotEmpty) {
         dayTitles[dn] = title;
       }
     }

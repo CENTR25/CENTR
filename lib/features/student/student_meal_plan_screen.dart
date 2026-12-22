@@ -108,7 +108,6 @@ class _StudentMealPlanScreenState
                   dayNumber: selected,
                   plan: plan,
                   items: items,
-                  targetCalories: (plan['target_calories'] as num?)?.toInt(),
                 ),
         ),
       ],
@@ -288,13 +287,11 @@ class _DayView extends ConsumerStatefulWidget {
   final int dayNumber;
   final Map<String, dynamic> plan;
   final List<dynamic> items;
-  final int? targetCalories;
 
   const _DayView({
     required this.dayNumber,
     required this.plan,
     required this.items,
-    required this.targetCalories,
   });
 
   @override
@@ -474,17 +471,6 @@ class _DayViewState extends ConsumerState<_DayView> {
 
     int kcalOf(dynamic item) => optionMacros(eaten(item)).kcal;
 
-    // Progress (per-item + plan target).
-    final total = dayItems.length;
-    final doneCount = dayItems.where(isDone).length;
-    final consumedTotals = dayItems.where(isDone).fold<MacroTotals>(
-        MacroTotals.zero, (s, i) => s + optionMacros(eaten(i)));
-    final consumed = consumedTotals.kcal;
-    final hasTarget = widget.targetCalories != null && widget.targetCalories! > 0;
-    final fraction = hasTarget
-        ? (consumed / widget.targetCalories!).clamp(0.0, 1.0)
-        : (total > 0 ? doneCount / total : 0.0);
-
     // Group by time-of-day, ordered by the canonical meal-time order.
     final slots = mealSlotsOf(widget.plan, widget.items);
     final ordered = [...dayItems]..sort((a, b) {
@@ -502,6 +488,24 @@ class _DayViewState extends ConsumerState<_DayView> {
       groups.putIfAbsent(key, () => []).add(item);
     }
 
+    // Progress. Options in a slot are alternatives (one tick per slot), so
+    // meals are counted per slot. The day's target is what the trainer sees
+    // as "Total del día": the planned Op 1 of each slot — it varies by day
+    // (e.g. carb cycling), unlike a fixed plan-wide number.
+    final total = groups.length;
+    final doneCount = groups.values.where((opts) => opts.any(isDone)).length;
+    final consumedTotals = dayItems.where(isDone).fold<MacroTotals>(
+        MacroTotals.zero, (s, i) => s + optionMacros(eaten(i)));
+    final consumed = consumedTotals.kcal;
+    final dayTarget = dayTotals({
+      for (final e in groups.entries)
+        e.key: [Map<String, dynamic>.from(e.value.first as Map)],
+    }).kcal;
+    final hasTarget = dayTarget > 0;
+    final fraction = hasTarget
+        ? (consumed / dayTarget).clamp(0.0, 1.0)
+        : (total > 0 ? doneCount / total : 0.0);
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 120),
       children: [
@@ -510,7 +514,7 @@ class _DayViewState extends ConsumerState<_DayView> {
           total: total,
           consumed: consumed,
           macros: macrosLabel(consumedTotals),
-          target: hasTarget ? widget.targetCalories : null,
+          target: hasTarget ? dayTarget : null,
           fraction: fraction,
         ),
         const SizedBox(height: 24),

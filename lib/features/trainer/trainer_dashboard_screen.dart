@@ -3104,7 +3104,6 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                             _PlanRow(
                               title: (p['title'] as String?) ?? 'Plan',
                               subtitle: () {
-                                final kcal = p['target_calories'] as int?;
                                 final items =
                                     (p['meal_plan_items'] as List?) ?? const [];
                                 final days =
@@ -3114,12 +3113,9 @@ class _PlanesViewState extends ConsumerState<_PlanesView> {
                                             .toSet()
                                             .length)
                                         .clamp(1, 9999);
-                                final kcalStr = kcal != null
-                                    ? '$kcal kcal'
-                                    : 'Sin calorías';
                                 final daysStr =
                                     '$days día${days == 1 ? '' : 's'}';
-                                return '$kcalStr - $daysStr';
+                                return daysStr;
                               }(),
                               onMore: folders == null
                                   ? null

@@ -295,6 +295,44 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('resumed workout keeps the time trained before the app closed',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.runAsync(() => WorkoutDraftService().save(WorkoutDraft(
+          routineId: 'routine-1',
+          dayNumber: 1,
+          startedAt: null,
+          exerciseCount: 1,
+          visitOrder: const [0],
+          visitPos: 0,
+          currentSet: 2,
+          recordedWeights: const {
+            0: {1: 50.0},
+          },
+          recordedReps: const {
+            0: {1: 10},
+          },
+          pendingWeight: '50',
+          pendingReps: '10',
+          elapsed: const Duration(minutes: 40),
+          restTime: const Duration(minutes: 12),
+          savedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+        )));
+
+    final fake = await pumpScreen(tester, [_ex('a', 0, 'Press banca')]);
+    await tester.tap(find.text('Comenzar descanso'));
+    await tester.pump();
+
+    expect(fake.saved.single['duration_seconds'],
+        inInclusiveRange(45 * 60, 45 * 60 + 30));
+    expect(find.textContaining('45', findRichText: true), findsWidgets);
+    expect(find.textContaining('12', findRichText: true), findsWidgets);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   group('dropset banner', () {
     void bigView(WidgetTester tester) {
       tester.view.physicalSize = const Size(900, 3000);

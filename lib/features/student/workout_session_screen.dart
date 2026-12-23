@@ -101,13 +101,18 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   // to the original start for `started_at`) so a draft resumed hours later
   // doesn't count the time the app was closed.
   DateTime? _elapsedAnchor;
+  // Session time carried over from a restored draft.
+  Duration _elapsedBeforeResume = Duration.zero;
 
-  // Wall-clock session duration: elapsed since the anchor minus paused spans.
+  // Wall-clock session duration: time carried over from a restored draft plus
+  // elapsed since the anchor minus paused spans.
   // Immune to background suspension because it measures, never counts.
   Duration get _totalElapsed {
     final anchor = _elapsedAnchor;
-    if (anchor == null) return Duration.zero;
-    var elapsed = DateTime.now().difference(anchor) - _pausedAccumulated;
+    if (anchor == null) return _elapsedBeforeResume;
+    var elapsed = _elapsedBeforeResume +
+        DateTime.now().difference(anchor) -
+        _pausedAccumulated;
     if (_pauseStartedAt != null) {
       elapsed -= DateTime.now().difference(_pauseStartedAt!);
     }
@@ -304,6 +309,9 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       if (draft.startedAt != null) {
         _startTime = DateTime.tryParse(draft.startedAt!) ?? _startTime;
       }
+      final now = DateTime.now();
+      _elapsedBeforeResume = draft.elapsedAt(now);
+      _totalRestTime = draft.restTimeAt(now);
     });
 
     _draftRestored = true;
@@ -378,6 +386,10 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       pendingReps: pendingReps,
       pendingExtra: pendingExtra,
       recordedNotes: _recordedNotes,
+      elapsed: _totalElapsed,
+      restTime: _totalRestTime + _restStopwatch.elapsed,
+      restRemaining: Duration(seconds: _isResting ? _restSecondsRemaining : 0),
+      isPaused: _isPaused,
       savedAt: DateTime.now(),
     )));
   }
@@ -487,8 +499,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
         setState(() {
           _isCountingDown = false;
           // Keep the original start time if a draft was restored (used for the
-          // DB `started_at`); anchor the duration clock to now so a resumed
-          // draft doesn't count time the app was closed.
+          // DB `started_at`); the duration clock runs from now on top of the
+          // time carried over from the draft.
           _startTime ??= DateTime.now();
           _elapsedAnchor = DateTime.now();
         });
@@ -939,6 +951,9 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   /// Draft and activeWorkoutProvider marker stay alive; the student resumes
   /// via the Entrenar FAB or the home "Entrenamiento en curso" card.
   void _goBackground() {
+    // Save before the auto-pause below: it isn't a pause the athlete asked
+    // for, so the time away still counts.
+    _saveDraft();
     // Pause the rest timer while we're away so the athlete doesn't miss it.
     if (_isResting && !_isPaused) _togglePause();
     Navigator.of(context).pop();

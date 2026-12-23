@@ -31,7 +31,19 @@ class WorkoutDraft {
   /// Per-set student notes: exercise position -> {set -> note}. Additive;
   /// absent in drafts saved before set notes existed.
   final Map<int, Map<int, String>> recordedNotes;
+  /// Session and rest time accumulated up to [savedAt], so a resumed workout
+  /// continues its totals. Additive; zero in drafts saved before they existed.
+  final Duration elapsed;
+  final Duration restTime;
+  /// Rest countdown still pending at [savedAt] (zero when not resting).
+  final Duration restRemaining;
+  /// Whether the athlete had the session paused at [savedAt].
+  final bool isPaused;
   final DateTime savedAt;
+
+  /// Longest time away that still counts as training (phone put away between
+  /// sets). A longer gap means the athlete left and came back later.
+  static const maxCountedGap = Duration(minutes: 30);
 
   const WorkoutDraft({
     required this.routineId,
@@ -47,8 +59,29 @@ class WorkoutDraft {
     required this.pendingReps,
     this.pendingExtra = const {},
     this.recordedNotes = const {},
+    this.elapsed = Duration.zero,
+    this.restTime = Duration.zero,
+    this.restRemaining = Duration.zero,
+    this.isPaused = false,
     required this.savedAt,
   });
+
+  Duration _countedGap(DateTime now) {
+    final gap = now.difference(savedAt);
+    return isPaused || gap.isNegative || gap > maxCountedGap
+        ? Duration.zero
+        : gap;
+  }
+
+  /// Total session time for a workout resumed at [now].
+  Duration elapsedAt(DateTime now) => elapsed + _countedGap(now);
+
+  /// Rest time for a workout resumed at [now]: the time away counts as rest
+  /// only until the pending rest would have ended.
+  Duration restTimeAt(DateTime now) {
+    final gap = _countedGap(now);
+    return restTime + (gap < restRemaining ? gap : restRemaining);
+  }
 
   Map<String, dynamic> toJson() => {
         'routine_id': routineId,
@@ -70,6 +103,10 @@ class WorkoutDraft {
         if (recordedNotes.isNotEmpty)
           'recorded_notes': recordedNotes.map((k, v) => MapEntry(
               k.toString(), v.map((k2, v2) => MapEntry(k2.toString(), v2)))),
+        'elapsed_seconds': elapsed.inSeconds,
+        'rest_seconds': restTime.inSeconds,
+        'rest_remaining_seconds': restRemaining.inSeconds,
+        'is_paused': isPaused,
         'saved_at': savedAt.toIso8601String(),
       };
 
@@ -107,6 +144,11 @@ class WorkoutDraft {
                 int.parse(n.key.toString()): n.value.toString(),
             },
         },
+        elapsed: Duration(seconds: (j['elapsed_seconds'] as num?)?.toInt() ?? 0),
+        restTime: Duration(seconds: (j['rest_seconds'] as num?)?.toInt() ?? 0),
+        restRemaining: Duration(
+            seconds: (j['rest_remaining_seconds'] as num?)?.toInt() ?? 0),
+        isPaused: (j['is_paused'] as bool?) ?? false,
         savedAt: DateTime.parse(j['saved_at'] as String),
       );
 }

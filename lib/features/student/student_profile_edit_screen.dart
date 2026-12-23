@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/theme_redesign.dart';
+import '../../core/utils/body_metrics.dart';
 import '../../services/auth_service.dart';
 import '../../services/storage_service.dart';
 import '../../services/student_service.dart';
@@ -96,6 +97,13 @@ class _StudentProfileEditScreenState
   }
 
   Future<void> _save() async {
+    final height = parseHeightCm(_height.text);
+    if (height == null && _height.text.trim().isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(kInvalidHeightMessage)),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       String? newAvatarUrl;
@@ -110,7 +118,7 @@ class _StudentProfileEditScreenState
 
       await ref.read(studentServiceProvider).updateMyProfile(
             name: _name.text.trim().isEmpty ? null : _name.text.trim(),
-            heightCm: double.tryParse(_height.text.trim().replaceAll(',', '.')),
+            heightCm: height,
             age: int.tryParse(_age.text.trim()),
             goal: _objetivo,
             trainingLevel: _nivel,

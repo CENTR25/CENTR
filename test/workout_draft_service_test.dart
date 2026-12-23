@@ -120,6 +120,44 @@ void main() {
     expect(WorkoutDraft.fromJson(old).pendingExtra, isEmpty);
   });
 
+  group('time totals on resume', () {
+    final saved = DateTime(2026, 1, 1, 10, 30);
+    WorkoutDraft timed({bool isPaused = false}) => WorkoutDraft.fromJson({
+          ..._make(savedAt: saved).toJson(),
+          'elapsed_seconds': 40 * 60,
+          'rest_seconds': 10 * 60,
+          'rest_remaining_seconds': 60,
+          'is_paused': isPaused,
+        });
+
+    test('a short time away counts; rest only until it would have ended', () {
+      final now = saved.add(const Duration(minutes: 5));
+      expect(timed().elapsedAt(now), const Duration(minutes: 45));
+      expect(timed().restTimeAt(now), const Duration(minutes: 11));
+    });
+
+    test('coming back hours later keeps the totals without the gap', () {
+      final now = saved.add(const Duration(hours: 5));
+      expect(timed().elapsedAt(now), const Duration(minutes: 40));
+      expect(timed().restTimeAt(now), const Duration(minutes: 10));
+    });
+
+    test('time away while paused does not count', () {
+      final now = saved.add(const Duration(minutes: 5));
+      expect(timed(isPaused: true).elapsedAt(now), const Duration(minutes: 40));
+      expect(timed(isPaused: true).restTimeAt(now), const Duration(minutes: 10));
+    });
+
+    test('drafts saved before the totals existed still load', () {
+      final old = _make(savedAt: saved).toJson()
+        ..remove('elapsed_seconds')
+        ..remove('rest_seconds')
+        ..remove('rest_remaining_seconds')
+        ..remove('is_paused');
+      expect(WorkoutDraft.fromJson(old).elapsedAt(saved), Duration.zero);
+    });
+  });
+
   test('recordedNotes round-trips and is absent from old drafts', () {
     final withNotes = WorkoutDraft(
       routineId: 'r1',

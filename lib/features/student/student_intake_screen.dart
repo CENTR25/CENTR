@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme/theme_redesign.dart';
 import '../../core/constants/intake_form.dart';
+import '../../core/utils/body_metrics.dart';
 import '../../services/auth_service.dart';
 import '../../services/intake_schema_service.dart';
 import '../../services/student_service.dart';
@@ -111,17 +112,32 @@ class _StudentIntakeScreenState extends ConsumerState<StudentIntakeScreen> {
     return value is String && value.trim().isNotEmpty;
   }
 
-  bool get _currentSectionValid {
+  /// What stops the current page from being accepted, or null when it is fine.
+  String? get _currentSectionError {
     final section = _activeSections[_currentPage];
     for (final field in section.fields) {
-      if (field.required && !_isFieldAnswered(field)) return false;
+      if (!_isFieldAnswered(field)) {
+        if (field.required) {
+          return 'Por favor completá los campos obligatorios (*).';
+        }
+        continue;
+      }
+      final value = _responses[field.key];
+      if (value is! String) continue;
+      if (field.key == 'weight_kg' && parseWeightKg(value) == null) {
+        return 'Revisá el peso: tiene que estar en kilos, por ejemplo 59,8.';
+      }
+      if (field.key == 'height_cm' && parseHeightCm(value) == null) {
+        return 'Revisá la altura: tiene que estar en centímetros, por ejemplo 165.';
+      }
     }
-    return true;
+    return null;
   }
 
   void _next() {
-    if (!_currentSectionValid) {
-      _showMissingWarning();
+    final error = _currentSectionError;
+    if (error != null) {
+      _showWarning(error);
       return;
     }
     if (_currentPage < _activeSections.length - 1) {
@@ -143,18 +159,19 @@ class _StudentIntakeScreenState extends ConsumerState<StudentIntakeScreen> {
     }
   }
 
-  void _showMissingWarning() {
+  void _showWarning(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Por favor completá los campos obligatorios (*).'),
+      SnackBar(
+        content: Text(message),
         backgroundColor: RedesignColors.warning,
       ),
     );
   }
 
   Future<void> _submit() async {
-    if (!_currentSectionValid) {
-      _showMissingWarning();
+    final error = _currentSectionError;
+    if (error != null) {
+      _showWarning(error);
       return;
     }
     setState(() => _isLoading = true);
@@ -170,6 +187,11 @@ class _StudentIntakeScreenState extends ConsumerState<StudentIntakeScreen> {
           cleaned[field.key] = value.trim();
         }
       }
+      // Store the metrics in kg / cm whatever way they were typed.
+      final weight = parseWeightKg(cleaned['weight_kg']?.toString() ?? '');
+      if (weight != null) cleaned['weight_kg'] = formatMetric(weight);
+      final height = parseHeightCm(cleaned['height_cm']?.toString() ?? '');
+      if (height != null) cleaned['height_cm'] = formatMetric(height);
       // Include any recorded voice-note URLs (stored under `<key>_audio`).
       for (final field in _activeFields) {
         if (!field.allowAudio) continue;
@@ -443,10 +465,10 @@ class _StudentIntakeScreenState extends ConsumerState<StudentIntakeScreen> {
       maxLines: multiline ? 4 : 1,
       minLines: multiline ? 3 : 1,
       keyboardType: number
-          ? TextInputType.number
+          ? const TextInputType.numberWithOptions(decimal: true)
           : (multiline ? TextInputType.multiline : TextInputType.text),
       inputFormatters:
-          number ? [FilteringTextInputFormatter.digitsOnly] : null,
+          number ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))] : null,
       textCapitalization:
           multiline ? TextCapitalization.sentences : TextCapitalization.none,
       decoration: _inputDecoration(

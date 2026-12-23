@@ -307,7 +307,7 @@ class StudentService {
 
   /// Submit the one-time athlete intake questionnaire. Upserts the responses
   /// (keyed by intake_form.dart field keys), flips the profile gate, and
-  /// writes height/weight to profiles + body_progress if provided.
+  /// writes height/weight to the athlete's profile if provided.
   Future<void> submitIntake(Map<String, dynamic> responses) async {
     final userId = currentUserId;
     if (userId == null) throw Exception('No user logged in');
@@ -327,13 +327,13 @@ class StudentService {
         .update({'has_completed_intake': true})
         .eq('id', userId);
 
-    // Write height/weight captured in the intake form to profiles/body_progress.
+    // Same path as "Editar perfil", so Mi perfil shows what was answered here.
     final heightCm =
         double.tryParse(responses['height_cm']?.toString() ?? '');
     final weightKg =
         double.tryParse(responses['weight_kg']?.toString() ?? '');
     if (heightCm != null || weightKg != null) {
-      await logMetrics(weight: weightKg, height: heightCm);
+      await updateMyProfile(heightCm: heightCm, weight: weightKg);
     }
   }
 
@@ -348,39 +348,35 @@ class StudentService {
         .maybeSingle();
   }
 
-  /// Log weight and height (updates profiles table)
-  Future<void> logMetrics({double? weight, double? height}) async {
+  /// Log a body weight (updates profiles table + weight history). Height is
+  /// saved by [updateMyProfile].
+  Future<void> logMetrics({required double weight}) async {
     final userId = currentUserId;
     if (userId == null) throw Exception('No user logged in');
 
-    final updateData = <String, dynamic>{};
-    if (weight != null) updateData['current_weight'] = weight;
-    if (height != null) updateData['current_height'] = height;
-
-    if (updateData.isNotEmpty) {
-      await _client.from('profiles').update(updateData).eq('id', userId);
-    }
+    await _client
+        .from('profiles')
+        .update({'current_weight': weight})
+        .eq('id', userId);
 
     // Persist weight history so charts (student + trainer) have data
-    if (weight != null) {
-      final athleteId = await _getAthleteId();
-      if (athleteId != null) {
-        final now = DateTime.now();
-        await _client.from('body_progress').insert({
-          'athlete_id': athleteId,
-          'date':
-              '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
-          'body_weight': weight,
-        });
-        // Surface the new weight in the trainer's Novedades feed.
-        final w = weight % 1 == 0 ? weight.toInt().toString() : weight.toString();
-        await _notifyTrainerOfActivity(
-          athleteId: athleteId,
-          type: 'weightLogged',
-          title: 'Nuevo peso registrado',
-          buildMessage: (name) => '$name registró su peso: $w kg',
-        );
-      }
+    final athleteId = await _getAthleteId();
+    if (athleteId != null) {
+      final now = DateTime.now();
+      await _client.from('body_progress').insert({
+        'athlete_id': athleteId,
+        'date':
+            '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+        'body_weight': weight,
+      });
+      // Surface the new weight in the trainer's Novedades feed.
+      final w = weight % 1 == 0 ? weight.toInt().toString() : weight.toString();
+      await _notifyTrainerOfActivity(
+        athleteId: athleteId,
+        type: 'weightLogged',
+        title: 'Nuevo peso registrado',
+        buildMessage: (name) => '$name registró su peso: $w kg',
+      );
     }
   }
 

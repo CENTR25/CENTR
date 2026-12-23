@@ -1,3 +1,6 @@
+const kInvalidHeightMessage =
+    'Revisá la altura: tiene que estar en centímetros, por ejemplo 165.';
+
 /// Reads a typed body weight in kg ("59,8", "59.800"). Null when it isn't a
 /// plausible weight, e.g. grams.
 double? parseWeightKg(String raw) => _inRange(_parse(raw), 20, 400);

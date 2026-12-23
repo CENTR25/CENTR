@@ -128,7 +128,7 @@ class _StudentIntakeScreenState extends ConsumerState<StudentIntakeScreen> {
         return 'Revisá el peso: tiene que estar en kilos, por ejemplo 59,8.';
       }
       if (field.key == 'height_cm' && parseHeightCm(value) == null) {
-        return 'Revisá la altura: tiene que estar en centímetros, por ejemplo 165.';
+        return kInvalidHeightMessage;
       }
     }
     return null;
